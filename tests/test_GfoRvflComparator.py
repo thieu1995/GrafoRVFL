@@ -12,10 +12,11 @@ from graforvfl import GfoRvflComparator, IntegerVar
 
 
 # Dummy data
-X_train = np.random.rand(20, 5)
-y_train = np.random.rand(20)
-X_test = np.random.rand(5, 5)
-y_test = np.random.rand(5)
+rng = np.random.default_rng(42)
+X_train = rng.random((20, 5))
+y_train = rng.random(20)
+X_test = rng.random((5, 5))
+y_test = rng.random(5)
 
 
 # Dummy optimizer class
@@ -30,7 +31,7 @@ def comparator():
         problem_type="regression",
         bounds=[IntegerVar(lb=1, ub=10, name="size_hidden")],
         optim_list=[DummyOptimizer()],
-        optim_params_list=[{"pop_size": 10, "epochs": 5}],
+        optim_params_list=[{"pop_size": 10, "epoch": 5}],
         scoring="MSE",
         cv=2,
         seed=42,
@@ -58,7 +59,7 @@ def test_run_returns_expected_format(mock_model, comparator, tmp_path):
     # Mock fit and scores
     instance = MagicMock()
     instance.optim.name = "DummyOpt"
-    instance.loss_train = list(np.random.rand(10))
+    instance.loss_train = list(np.linspace(1.0, 0.0, 10))
     instance.best_estimator.scores.return_value = {
         "MSE": 0.1,
         "NSE": 0.9,
@@ -89,7 +90,7 @@ def test_run_with_zero_trials(mock_model, comparator, tmp_path):
     # Ensure n_trials < 1 resets to 1
     instance = MagicMock()
     instance.optim.name = "DummyOpt"
-    instance.loss_train = list(np.random.rand(10))
+    instance.loss_train = list(np.linspace(1.0, 0.0, 10))
     instance.best_estimator.scores.return_value = {
         "MSE": 0.1,
         "NSE": 0.9,
@@ -108,3 +109,20 @@ def test_run_with_zero_trials(mock_model, comparator, tmp_path):
     )
 
     assert len(models[0]) == 1  # Should default to 1 trial
+
+
+@patch("graforvfl.network.gfo_rvfl_comparator.GfoRvflCV")
+def test_comparator_reuses_recorded_trial_seeds(mock_model, comparator, tmp_path):
+    mock_model.return_value.optim.name = "DummyOpt"
+    mock_model.return_value.best_estimator.scores.return_value = {"MSE": 0.1}
+    comparator.optim_list = ["First", "Second"]
+    comparator.optim_params_list = [None, None]
+    options = dict(n_trials=101, list_metrics=("MSE",), save_results=False, path_save=tmp_path)
+    args = (X_train, y_train, X_test, y_test)
+    _, _, first = comparator.run(*args, **options)
+    _, _, second = comparator.run(*args, **options)
+    seeds = first.loc[first["optimizer"] == "DummyOpt", "seed"].tolist()
+    assert len(set(seeds)) == 101
+    assert seeds == first.loc[first["optimizer"] == "DummyOpt-2", "seed"].tolist()
+    assert seeds == comparator.trial_seeds_
+    np.testing.assert_array_equal(first["seed"], second["seed"])

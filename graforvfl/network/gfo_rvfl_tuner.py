@@ -4,12 +4,10 @@
 #       Github: https://github.com/thieu1995        %                         
 # --------------------------------------------------%
 
-import itertools
 import numpy as np
-import random
 from graforvfl.shared.scorer import get_all_classification_metrics, get_all_regression_metrics
-from sklearn.model_selection import train_test_split
-from graforvfl.network.gfo_rvfl_cv import GfoRvflCV
+from sklearn.model_selection import ParameterGrid, ParameterSampler
+from graforvfl.network.gfo_rvfl_cv import GfoRvflCV, _cv_splits
 
 
 class GfoRvflTuner:
@@ -25,13 +23,7 @@ class GfoRvflTuner:
     bounds : list, default=None
         The boundary for parameters of RVFL network.
 
-        cv : int, default=None
-        The k fold cross-validation method.
-
-    scoring : str
-        The name of objective for the problem, also depend on the problem is classification and regression.
-
-    optim : str or instance of Optimizer class (from Mealpy library), default = "BaseGA"
+    optim : str or instance of Optimizer class (from Mealpy library), default="OriginalWOA"
         The Metaheuristic Algorithm that use to solve the feature selection problem.
         Current supported list, please check it here: https://github.com/thieu1995/mealpy.
         If a custom optimizer is passed, make sure it is an instance of `Optimizer` class.
@@ -40,11 +32,12 @@ class GfoRvflTuner:
         Dictionary of hyperparameter ranges for the metaheuristic algorithm.
         If `dict` is passed, make sure it has at least `epoch` and `pop_size` parameters.
 
-    scoring : str, default="MSE"
-        The evaluation metric used to compare different optimization settings.
+    scoring : str, optional
+        Permetrics objective used on the inner and outer folds. Defaults to MSE
+        for regression and AS for classification.
 
     cv : int, default=None
-        Number of cross-validation folds.
+        Number of inner and outer cross-validation folds. Defaults to two.
 
     search_type : str, default="random"
         - "grid" for exhaustive grid search.
@@ -87,20 +80,19 @@ class GfoRvflTuner:
 
     def __init__(self, problem_type="regression", bounds=None,
                  optim="OriginalWOA", optim_param_grid=None,
-                 scoring="MSE", cv=None,
+                 scoring=None, cv=None,
                  search_type="random", n_iter=10, seed=None, verbose=True,
                  mode='single', n_workers=None, termination=None, **kwargs):
         self.problem_type = problem_type
         self.bounds = bounds
         self.optim = optim
         self.optim_param_grid = optim_param_grid
-        self.scoring = scoring
+        self.scoring, self.minmax = GfoRvflCV._get_scoring(problem_type, scoring)
         self.cv = cv
         self.search_type = search_type
         self.n_iter = n_iter
         self.seed = seed
         self.verbose = verbose
-        self.generator = np.random.default_rng(seed)
         self.mode = mode
         self.n_workers = n_workers
         self.termination = termination
@@ -109,61 +101,54 @@ class GfoRvflTuner:
         self.best_searcher = None
         self.kwargs = kwargs
 
-        if problem_type == "regression":
-            self.minmax = self.SUPPORTED_REG_METRICS[scoring]
-        else:
-            self.minmax = self.SUPPORTED_CLS_METRICS[scoring]
-
-        if self.minmax == "min":
-            self.best_score = np.inf
-        else:
-            self.best_score = -np.inf
+        self.best_score = np.inf if self.minmax == "min" else -np.inf
 
     def _get_param_combinations(self):
         """Generate parameter combinations based on search type."""
-        param_keys = list(self.optim_param_grid.keys())
-        param_values = list(self.optim_param_grid.values())
-
+        grid = self.optim_param_grid if self.optim_param_grid is not None else {}
         if self.search_type == "grid":
-            return [dict(zip(param_keys, values)) for values in itertools.product(*param_values)]
-        elif self.search_type == "random":
-            random.seed(self.seed)
-            return [
-                {k: random.choice(v) for k, v in self.optim_param_grid.items()}
-                for _ in range(self.n_iter)
-            ]
-        else:
+            return list(ParameterGrid(grid))
+        if self.search_type != "random":
             raise ValueError("search_type must be 'grid' or 'random'.")
+        if not grid:
+            return [{}]
+        return list(ParameterSampler(grid, n_iter=self.n_iter, random_state=self.seed))
 
     def fit(self, X, y):
         """Optimize the metaheuristic parameters for GfoRvflCV."""
         param_combinations = self._get_param_combinations()
+        X_values, y_values = np.asarray(X), np.asarray(y)
+        classification = self.problem_type == "classification"
+        splits = _cv_splits(X_values, y_values, self.cv, classification, self.kwargs.get("shuffle", True), self.seed)
+        best_score = np.inf if self.minmax == "min" else -np.inf
+        best_searcher = None
 
         for idx, optim_params in enumerate(param_combinations):
             if self.verbose:
                 print(f"Testing {idx+1}/{len(param_combinations)}: {optim_params}")
 
-            # Clone base model and update optimization parameters
             model = GfoRvflCV(problem_type=self.problem_type, bounds=self.bounds,
                               optim=self.optim, optim_params=optim_params,
                               scoring=self.scoring, cv=self.cv, seed=self.seed, verbose=self.verbose,
                               mode=self.mode, n_workers=self.n_workers, termination=self.termination, **self.kwargs)
 
-            # Perform cross-validation
             scores = []
-            for _ in range(self.cv):
-                X_train, X_val, y_train, y_val = train_test_split(X, y,
-                                                                  test_size=1.0/self.cv, random_state=self.seed)
-                model.fit(X_train, y_train)
-                score = model.best_estimator.score(X_val, y_val)
-                scores.append(score)
-            avg_score = np.mean(scores)
+            for train_idx, val_idx in splits:
+                model.fit(X_values[train_idx], y_values[train_idx])
+                score = model.scores(X_values[val_idx], y_values[val_idx], (self.scoring,))[self.scoring]
+                scores.append(float(np.mean(score)))
+            avg_score = float(np.mean(scores))
+            better = avg_score < best_score if self.minmax == "min" else avg_score > best_score
+            if np.isfinite(avg_score) and better:
+                best_score, best_searcher = avg_score, model
 
-            # Update best parameters
-            if ((self.minmax == "max" and avg_score > self.best_score) or (self.minmax == "min" and avg_score < self.best_score)):
-                self.best_score = avg_score
-                self.best_optim_params = optim_params
-                self.best_searcher = model
+        if best_searcher is None:
+            raise ValueError("The tuner did not find an optimizer setting with a finite validation score.")
+
+        best_searcher.fit(X, y)
+        self.best_score = best_score
+        self.best_optim_params = best_searcher.optim_params
+        self.best_searcher = best_searcher
 
         if self.verbose:
             print(f"Best optimizer parameters: {self.best_optim_params}")

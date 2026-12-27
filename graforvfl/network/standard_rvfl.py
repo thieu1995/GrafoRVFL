@@ -7,15 +7,16 @@
 import numpy as np
 from scipy import special as ss
 from sklearn.base import ClassifierMixin, RegressorMixin
-from sklearn.linear_model import Ridge
+from sklearn.utils.multiclass import check_classification_targets
+from sklearn.utils.validation import check_array, column_or_1d
 from graforvfl.network.base_rvfl import BaseRVFL
-from graforvfl.shared import activator
 from graforvfl.shared.scaler import OneHotEncoder
+from graforvfl.shared.scorer import CLASS_PROBABILITY_METRICS
 
 
-class RvflRegressor(BaseRVFL, RegressorMixin):
+class RvflRegressor(RegressorMixin, BaseRVFL):
     """
-    Defines the ELM network for Regression problems that inherit the BaseRVFL and RegressorMixin classes.
+    Random Vector Functional Link network for regression.
 
     Parameters
     ----------
@@ -28,7 +29,7 @@ class RvflRegressor(BaseRVFL, RegressorMixin):
         "sigmoid", "hard_sigmoid", "log_sigmoid", "silu", "swish", "hard_swish", "soft_plus", "mish",
         "soft_sign", "tanh_shrink", "soft_shrink", "hard_shrink", "softmin", "softmax", "log_softmax" ]
 
-    weight_initializer : str, default="random_uniform"
+    weight_initializer : str, default="random_normal"
         The weight initialization methods. The supported methods are:
         ["orthogonal", "he_uniform", "he_normal", "glorot_uniform", "glorot_normal",
         "lecun_uniform", "lecun_normal", "random_uniform", "random_normal"]
@@ -49,16 +50,16 @@ class RvflRegressor(BaseRVFL, RegressorMixin):
     >>> data = Data(X, y)
     >>> data.split_train_test(test_size=0.2, random_state=1)
     >>> model = RvflRegressor(size_hidden=10, act_name='sigmoid', weight_initializer="random_normal", reg_alpha=0.5, seed=42)
-    >>> model.fit(data.X_train, data.y_train)
-    >>> pred = model.predict(data.X_test)
-    >>> print(pred)
+    >>> _ = model.fit(data.X_train, data.y_train)
+    >>> model.predict(data.X_test).shape
+    (40,)
     """
 
     def __init__(self, size_hidden=10, act_name='sigmoid', weight_initializer="random_normal", reg_alpha=None, seed=None):
         super().__init__(size_hidden=size_hidden, act_name=act_name, weight_initializer=weight_initializer, reg_alpha=reg_alpha, seed=seed)
 
     def score(self, X, y):
-        """Return the real R2 (Coefficient of Determination) metric, not (Pearson’s Correlation Index)^2 like Scikit-Learn library.
+        """Return the coefficient of determination (R²), averaged across outputs.
 
         Parameters
         ----------
@@ -89,7 +90,7 @@ class RvflRegressor(BaseRVFL, RegressorMixin):
             True values for `X`.
 
         list_metrics : list, default=("MSE", "MAE")
-            You can get regression metrics from Permetrics library: https://permetrics.readthedocs.io/en/latest/pages/regression.html
+            See https://github.com/thieu1995/permetrics/blob/master/docs/source/pages/regression.rst.
 
         Returns
         -------
@@ -120,9 +121,9 @@ class RvflRegressor(BaseRVFL, RegressorMixin):
         return self._evaluate_reg(y_true, y_pred, list_metrics)
 
 
-class RvflClassifier(BaseRVFL, ClassifierMixin):
+class RvflClassifier(ClassifierMixin, BaseRVFL):
     """
-    Defines the general class of Metaheuristic-based ELM network for Classification problems that inherit the BaseRVFL and ClassifierMixin classes.
+    Random Vector Functional Link network for classification.
 
     Parameters
     ----------
@@ -135,7 +136,7 @@ class RvflClassifier(BaseRVFL, ClassifierMixin):
         "sigmoid", "hard_sigmoid", "log_sigmoid", "silu", "swish", "hard_swish", "soft_plus", "mish",
         "soft_sign", "tanh_shrink", "soft_shrink", "hard_shrink", "softmin", "softmax", "log_softmax" ]
 
-    weight_initializer : str, default="random_uniform"
+    weight_initializer : str, default="random_normal"
         The weight initialization methods. The supported methods are:
         ["orthogonal", "he_uniform", "he_normal", "glorot_uniform", "glorot_normal",
         "lecun_uniform", "lecun_normal", "random_uniform", "random_normal"]
@@ -156,29 +157,45 @@ class RvflClassifier(BaseRVFL, ClassifierMixin):
     >>> data = Data(X, y)
     >>> data.split_train_test(test_size=0.2, random_state=1)
     >>> model = RvflClassifier(size_hidden=10, act_name='sigmoid', weight_initializer="random_normal", reg_alpha=0.5, seed=42)
-    >>> model.fit(data.X_train, data.y_train)
-    >>> pred = model.predict(data.X_test)
-    >>> print(pred)
-    array([1, 0, 1, 0, 1])
+    >>> _ = model.fit(data.X_train, data.y_train)
+    >>> model.predict(data.X_test).shape
+    (20,)
     """
 
-    CLS_OBJ_LOSSES = ["CEL", "HL", "KLDL", "BSL"]
+    CLS_OBJ_LOSSES = ("CEL", "HL", "HGL", "KLDL", "BSL")
+    _PROBABILITY_METRICS = CLASS_PROBABILITY_METRICS
 
     def __init__(self, size_hidden=10, act_name='sigmoid', weight_initializer="random_normal", reg_alpha=None, seed=None):
         super().__init__(size_hidden=size_hidden, act_name=act_name, weight_initializer=weight_initializer, reg_alpha=reg_alpha, seed=seed)
         self.n_labels, self.ohe_scaler, self.classes_ = None, None, None
 
-    def _check_input_output(self, X, y):
-        ## Check X, y
-        self.size_input = X.shape[1]
-        y = np.squeeze(np.array(y))
-        if y.ndim == 0:  # Single label
-            y = np.array([y])  # Convert to 1D array
-        if y.ndim == 1:
-            self.size_output = self.n_labels = len(np.unique(y))
-            self.classes_ = np.unique(y)
+    @staticmethod
+    def _validate_labels(y):
+        labels = column_or_1d(check_array(y, ensure_2d=False, dtype=None, input_name="y"))
+        check_classification_targets(labels)
+        return labels
+
+    def _train_classifier(self, X, y, *, reset, incremental, classes=None):
+        values = self._validate_X(X, reset=reset)
+        labels = self._validate_labels(y)
+        if reset:
+            if incremental and classes is None:
+                raise ValueError("Provide all class labels via classes on the first partial_fit call.")
+            encoder = OneHotEncoder().fit(labels if classes is None else self._validate_labels(classes))
         else:
-            raise TypeError("Invalid y array shape, it should be 1D vector containing labels 0, 1, 2,.. and so on.")
+            encoder = self.ohe_scaler
+            if classes is not None and not np.array_equal(np.unique(classes), encoder.categories_):
+                raise ValueError("classes must match the class labels provided on the first partial_fit call.")
+        encoded = encoder.transform(labels)
+        feature_names = self._column_names(X, values.shape[1], "feature")
+        label_names = self._column_names(y, 1, "label")
+        self._train(values, encoded, feature_names, label_names, reset=reset, incremental=incremental)
+        if reset:
+            self.ohe_scaler = encoder
+            self.classes_ = encoder.categories_
+            self.n_labels = len(self.classes_)
+            self._set_feature_names(X)
+        return self
 
     def fit(self, X, y):
         """
@@ -200,29 +217,7 @@ class RvflClassifier(BaseRVFL, ClassifierMixin):
         self : object
             Returns the fitted model.
         """
-        ## Check X, y
-        X = self._to_numpy(X, is_X=True)
-        y = self._to_numpy(y, is_X=False).reshape(-1, 1)  # Ensure y is a column vector
-        self._check_input_output(X, y)
-        ## Check parameters
-        self.act_func = getattr(activator, self.act_name)
-        self.weight_randomer = self._get_weight_initializer(self.weight_initializer)
-
-        # Transform y to one-hot encoding
-        self.ohe_scaler = OneHotEncoder().fit(y)
-        y_scaled = self.ohe_scaler.transform(y)  # Transform y to one-hot encoding
-
-        ## Train the model
-        self._init_weights()
-        D = self._get_D(X)
-        if self.reg_alpha is None or self.reg_alpha == 0:         # Standard OLS (reg_alpha = 0)
-            self.weights["Wioho"] = np.linalg.pinv(D) @ y_scaled
-        else:                           # trainer == "L2":
-            ridge_model = Ridge(alpha=self.reg_alpha, fit_intercept=False, random_state=self.seed)
-            self.weights["Wioho"] = ridge_model.fit(D, y_scaled).coef_.T
-        self.is_fitted = True
-        self.P = np.linalg.inv(D.T @ D + 1e-8 * np.eye(D.shape[1]))
-        return self
+        return self._train_classifier(X, y, reset=True, incremental=False)
 
     def partial_fit(self, X, y, classes=None):
         """
@@ -250,41 +245,10 @@ class RvflClassifier(BaseRVFL, ClassifierMixin):
 
         Raises
         ------
-        TypeError
-            If `classes` is not provided in the first call or not of correct type.
+        ValueError
+            If `classes` is missing on the first call or differs on a later call.
         """
-        X = self._to_numpy(X, is_X=True)
-        y = self._to_numpy(y, is_X=False).reshape(-1, 1)  # Ensure y is a column vector
-        if not self.is_fitted:
-            ## Check parameters
-            self.act_func = getattr(activator, self.act_name)
-            self.weight_randomer = self._get_weight_initializer(self.weight_initializer)
-
-            # Transform y to one-hot encoding
-            if classes is None or not isinstance(classes, (list, tuple, np.ndarray)):
-                raise TypeError("classes must be a list, tuple, or numpy array of class labels for first partial_fit call.")
-            self.size_output = self.n_labels = len(classes)
-            self.classes_ = classes
-            self.ohe_scaler = OneHotEncoder().fit(np.reshape(classes, (-1, 1)))
-            self.size_input = X.shape[1]
-
-            self._init_weights()
-            D = self._get_D(X)
-            self.weights["Wioho"] = np.zeros((D.shape[1], self.size_output))
-            self.P = np.eye(D.shape[1]) * 1e5
-            self.is_fitted = True
-
-        # Batch update
-        y = self.ohe_scaler.transform(y)  # Transform y to one-hot encoding
-        D = self._get_D(X)
-        for idx in range(D.shape[0]):
-            d_i = D[idx:idx + 1, :]     # (1, D.shape[1])
-            y_i = y[idx:idx + 1, :]     # (1, self.size_output)
-            P_dT = self.P @ d_i.T
-            k = P_dT / (1.0 + d_i @ P_dT)
-            self.weights["Wioho"] += k @ (y_i - d_i @ self.weights["Wioho"])
-            self.P = self.P - k @ d_i @ self.P
-        return self
+        return self._train_classifier(X, y, reset=not self.is_fitted, incremental=True, classes=classes)
 
     def predict(self, X):
         """
@@ -320,13 +284,7 @@ class RvflClassifier(BaseRVFL, ClassifierMixin):
         y_pred : ndarray
             Predicted probabilities or scores.
         """
-        X = self._to_numpy(X, is_X=True)
-        D = self._get_D(X)
-        y_raw = D @ self.weights["Wioho"]
-        if self.size_output > 1:
-            return ss.softmax(y_raw, axis=1)
-        else:   # if binary, use sigmoid
-            return np.column_stack([1 - ss.expit(y_raw), ss.expit(y_raw)])
+        return ss.softmax(self._predict_scores(X), axis=1)
 
     def score(self, X, y):
         """Return the real Accuracy Score metric
@@ -360,7 +318,7 @@ class RvflClassifier(BaseRVFL, ClassifierMixin):
            True values for `X`.
 
         list_metrics : list, default=("AS", "RS")
-           You can get classification metrics from Permetrics library: https://permetrics.readthedocs.io/en/latest/pages/classification.html
+           See https://github.com/thieu1995/permetrics/blob/master/docs/source/pages/classification.rst.
 
         Returns
         -------
@@ -381,7 +339,7 @@ class RvflClassifier(BaseRVFL, ClassifierMixin):
             Predicted values for `X`.
 
         list_metrics : list
-            You can get classification metrics from Permetrics library: https://permetrics.readthedocs.io/en/latest/pages/classification.html
+            See https://github.com/thieu1995/permetrics/blob/master/docs/source/pages/classification.rst.
 
         Returns
         -------

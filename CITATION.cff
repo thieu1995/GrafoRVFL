@@ -1,11 +1,11 @@
-cff-version: 1.1.0
+cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 authors:
   - family-names: "Van Thieu"
     given-names: "Nguyen"
     orcid: "https://orcid.org/0000-0001-9994-8747"
 title: "GrafoRVFL: A Gradient-Free Optimization Framework for Boosting Random Vector Functional Link Network"
-version: v2.2.0
+version: "2.3.0"
+license: MIT
 doi: 10.5281/zenodo.10258280
-date-released: 2025-06-16
-url: "https://github.com/thieu1995/GrafoRVFL"
+repository-code: "https://github.com/thieu1995/GrafoRVFL"

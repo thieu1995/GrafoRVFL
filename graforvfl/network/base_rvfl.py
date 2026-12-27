@@ -7,14 +7,20 @@
 import inspect
 import pprint
 import pickle
+from collections.abc import Mapping
+from functools import partial
+from numbers import Integral, Real
 import numpy as np
 import pandas as pd
 from pathlib import Path
 from permetrics import RegressionMetric, ClassificationMetric
+from scipy.linalg import LinAlgError, cho_factor, cho_solve
 from sklearn.base import BaseEstimator
+from sklearn.exceptions import NotFittedError
 from sklearn.linear_model import Ridge
+from sklearn.utils.validation import check_array, check_consistent_length
 from graforvfl.shared import activator, boundary_controller, randomer
-from graforvfl.shared.scorer import get_all_regression_metrics, get_all_classification_metrics
+from graforvfl.shared.scorer import CLASS_AVERAGED_METRICS, get_all_regression_metrics, get_all_classification_metrics
 
 
 class BaseRVFL(BaseEstimator):
@@ -83,7 +89,7 @@ class BaseRVFL(BaseEstimator):
         self.act_func, self.weight_randomer = None, None
         self.size_input, self.size_output = None, None
         self.weights = {}
-        self.loss_train = None, None
+        self.loss_train = None
         self.feature_names, self.label_name = None, None
 
     def __repr__(self, **kwargs):
@@ -98,36 +104,29 @@ class BaseRVFL(BaseEstimator):
             formatted_params = ",\n  ".join(f"{k}={pprint.pformat(v)}" for k, v in param_dict.items())
             return f"{self.__class__.__name__}(\n  {formatted_params}\n)"
 
-    def _to_numpy(self, data, is_X=True):
+    def __sklearn_is_fitted__(self):
+        return self.is_fitted
+
+    @staticmethod
+    def _column_names(data, width, prefix):
         if isinstance(data, pd.DataFrame):
-            if is_X:
-                if self.feature_names is None:
-                    self.feature_names = data.columns.tolist()
-            else:
-                if self.label_name is None:
-                    self.label_name = data.columns.tolist()
-            return data.values
-        elif isinstance(data, pd.Series):
-            if is_X:
-                if self.feature_names is None:
-                    self.feature_names = [data.name if data.name is not None else "feature_0"]
-            else:
-                if self.label_name is None:
-                    self.label_name = [data.name if data.name is not None else "label_0"]
-            return data.values.reshape(-1, 1)
-        elif isinstance(data, (list, tuple, np.ndarray)):
-            data_new = data
-            if data.ndim == 1:
-                data_new = data.reshape(-1, 1)
-            if is_X:
-                if self.feature_names is None:
-                    self.feature_names = [f"feature_{i}" for i in range(data_new.shape[1])]
-            else:
-                if self.label_name is None:
-                    self.label_name = [f"label_{i}" for i in range(data_new.shape[1])]
-            return data
-        else:
-            raise TypeError("Input X must be a numpy array or pandas DataFrame/Series.")
+            return data.columns.tolist()
+        if isinstance(data, pd.Series) and data.name is not None:
+            return [data.name]
+        return [f"{prefix}_{i}" for i in range(width)]
+
+    def _validate_X(self, X, *, reset=False):
+        values = np.asarray(X)
+        if values.ndim == 1:
+            values = values.reshape(-1, 1)
+        values = check_array(values, dtype="numeric")
+        if not reset and values.shape[1] != self.size_input:
+            raise ValueError(f"X has {values.shape[1]} features, but {self.__class__.__name__} "
+                             f"is expecting {self.size_input} features as input.")
+        if not reset and hasattr(self, "feature_names_in_") and isinstance(X, pd.DataFrame):
+            if list(X.columns) != list(self.feature_names_in_):
+                raise ValueError("Feature names and order must match the columns used during fit.")
+        return values
 
     def _get_weight_initializer(self, name):
         if isinstance(name, str):
@@ -137,23 +136,140 @@ class BaseRVFL(BaseEstimator):
         else:
             raise ValueError(f"weight_initializer should be a string and belongs to {self.SUPPORTED_WEIGHT_INITIALIZER}")
 
-    def _init_weights(self):
-        self.weights["Wh"] = self.weight_randomer((self.size_hidden, self.size_input), seed=self.seed)
-        self.weights["bh"] = self.weight_randomer(self.size_hidden, seed=self.seed).flatten()
+    def _hidden_shapes(self, n_features):
+        return [(self.size_hidden, n_features)]
+
+    @staticmethod
+    def _layer_keys(layer):
+        suffix = "" if layer == 0 else f"_{layer + 1}"
+        return f"Wh{suffix}", f"bh{suffix}"
+
+    def _init_weights(self, n_features):
+        if not isinstance(self.size_hidden, Integral) or isinstance(self.size_hidden, bool) or self.size_hidden < 1:
+            raise ValueError("size_hidden must be a positive integer.")
+        if self.reg_alpha is not None and (
+            not isinstance(self.reg_alpha, Real) or not np.isfinite(self.reg_alpha) or self.reg_alpha < 0
+        ):
+            raise ValueError("reg_alpha must be None or a finite nonnegative number.")
+        name = boundary_controller.check_str("act_name", self.act_name, self.SUPPORTED_ACTIVATION)
+        initializer = self._get_weight_initializer(self.weight_initializer)
+        generator = randomer.get_generator(self.seed)
+        activation = getattr(activator, name)
+        if name == "rrelu":
+            activation = partial(activator.prelu, alpha=generator.uniform(1 / 8, 1 / 3))
+
+        preset = getattr(self, "_hidden_weights", {})
+        weights = {}
+        for layer, (width, fan_in) in enumerate(self._hidden_shapes(n_features)):
+            weight_key, bias_key = self._layer_keys(layer)
+            # The initializers use (fan_in, fan_out). The public weights store the transpose.
+            weights[weight_key] = initializer((fan_in, width), seed=generator).T
+            weights[bias_key] = initializer(width, seed=generator).ravel()
+        for key, value in preset.items():
+            if key not in weights:
+                raise ValueError(f"Unknown hidden parameter {key!r} for this estimator.")
+            if value.shape != weights[key].shape:
+                raise ValueError(f"{key} must have shape {weights[key].shape}, got {value.shape}.")
+            weights[key] = value.copy()
+        self.act_func = activation
+        self.weight_randomer = initializer
+        self.weights = weights
+
+    def _activate_layer(self, X, layer=0):
+        weight_key, bias_key = self._layer_keys(layer)
+        return self.act_func(X @ self.weights[weight_key].T + self.weights[bias_key])
 
     def _get_D(self, X):
-        H = self.act_func(X @ self.weights["Wh"].T + self.weights["bh"])
-        return np.concatenate([X, H], axis=1)
+        return np.concatenate([X, self._activate_layer(X)], axis=1)
 
-    def _check_input_output(self, X, y):
-        ## Check X, y
-        self.size_input = X.shape[1]
-        if y.ndim == 1:
-            self.size_output = 1
-        elif y.ndim == 2:
-            self.size_output = y.shape[1]
+    def _linear_fit(self, design, targets):
+        if not self.reg_alpha:
+            coefficients = np.linalg.pinv(design) @ targets
         else:
-            raise TypeError("Invalid y array shape, it should be 1D vector or 2D matrix.")
+            ridge = Ridge(alpha=self.reg_alpha, fit_intercept=False)
+            coefficients = ridge.fit(design, targets).coef_.T
+        return coefficients
+
+    def _fit_readout(self, X, y):
+        design = self._get_D(X)
+        self.weights["Wioho"] = self._linear_fit(design, y)
+        self._gram = design.T @ design
+        self.P = None
+
+    def _initial_covariance(self, gram, n_features):
+        # A small prior keeps recursive least squares defined before the design is full rank.
+        alpha = self.reg_alpha or 1e-5
+        identity = np.eye(n_features)
+        if gram is None:
+            return identity / alpha
+        matrix = gram + alpha * identity
+        try:
+            return cho_solve(cho_factor(matrix), identity)
+        except LinAlgError:
+            return np.linalg.pinv(matrix, hermitian=True)
+
+    @staticmethod
+    def _rls_update(design, targets, coefficients, covariance):
+        targets = targets.reshape(len(design), -1)
+        output = coefficients.reshape(design.shape[1], -1).copy()
+        covariance = covariance.copy()
+        for row, target in zip(design, targets):
+            projection = covariance @ row
+            gain = projection / (1.0 + row @ projection)
+            output += np.outer(gain, target - row @ output)
+            covariance -= np.outer(gain, projection)
+        return output.reshape(coefficients.shape), covariance
+
+    def _partial_fit_readout(self, X, y, reset):
+        design = self._get_D(X)
+        coefficients, covariance = self._readout_for_update(design, y, reset)
+        self.weights["Wioho"], self.P = self._rls_update(design, y, coefficients, covariance)
+        self._gram = None
+
+    def _readout_for_update(self, design, y, reset):
+        n_features = design.shape[1]
+        if reset:
+            return np.zeros((n_features,) + y.shape[1:]), self._initial_covariance(None, n_features)
+        if self.P is None and self._gram is None:
+            raise ValueError("Call fit before resuming partial_fit after replacing the fitted weights.")
+        covariance = self.P if self.P is not None else self._initial_covariance(self._gram, n_features)
+        return self.weights["Wioho"], covariance
+
+    def _train(self, X, y, feature_names, label_names, *, reset, incremental):
+        check_consistent_length(X, y)
+        n_outputs = 1 if y.ndim == 1 else y.shape[1]
+        if reset:
+            self._init_weights(X.shape[1])
+            self.is_fitted = False
+        elif n_outputs != self.size_output:
+            raise ValueError(f"y must contain {self.size_output} outputs, got {n_outputs}.")
+
+        if incremental:
+            self._partial_fit_readout(X, y, reset)
+        else:
+            self._fit_readout(X, y)
+        if reset:
+            self.size_input = self.n_features_in_ = X.shape[1]
+            self.size_output = n_outputs
+            self.feature_names, self.label_name = feature_names, label_names
+        self.is_fitted = True
+        return self
+
+    def _train_regression(self, X, y, *, reset, incremental):
+        values = self._validate_X(X, reset=reset)
+        targets = check_array(y, ensure_2d=False, dtype="numeric", input_name="y")
+        names = self._column_names(X, values.shape[1], "feature")
+        labels = self._column_names(y, 1 if targets.ndim == 1 else targets.shape[1], "label")
+        self._train(values, targets, names, labels, reset=reset, incremental=incremental)
+        if reset:
+            self._set_feature_names(X)
+        return self
+
+    def _set_feature_names(self, X):
+        if isinstance(X, pd.DataFrame) and all(isinstance(name, str) for name in X.columns):
+            self.feature_names_in_ = np.asarray(X.columns, dtype=object)
+        elif hasattr(self, "feature_names_in_"):
+            del self.feature_names_in_
 
     def fit(self, X, y):
         """
@@ -176,25 +292,7 @@ class BaseRVFL(BaseEstimator):
         self : BaseRVFL
             Returns the fitted model.
         """
-        ## Check X, y
-        X = self._to_numpy(X, is_X=True)
-        y = self._to_numpy(y, is_X=False)
-        self._check_input_output(X, y)
-        ## Check parameters
-        self.act_func = getattr(activator, self.act_name)
-        self.weight_randomer = self._get_weight_initializer(self.weight_initializer)
-
-        ## Train the model
-        self._init_weights()
-        D = self._get_D(X)
-        if self.reg_alpha is None or self.reg_alpha == 0:         # Standard OLS (reg_alpha = 0)
-            self.weights["Wioho"] = np.linalg.pinv(D) @ y
-        else:
-            ridge_model = Ridge(alpha=self.reg_alpha, fit_intercept=False, random_state=self.seed)
-            self.weights["Wioho"] = ridge_model.fit(D, y).coef_.T
-        self.is_fitted = True
-        self.P = np.linalg.inv(D.T @ D + 1e-8 * np.eye(D.shape[1]))
-        return self
+        return self._train_regression(X, y, reset=True, incremental=False)
 
     def partial_fit(self, X, y):
         """
@@ -217,31 +315,16 @@ class BaseRVFL(BaseEstimator):
         self : BaseRVFL
             Returns the partially updated model.
         """
-        X = self._to_numpy(X, is_X=True)
-        y = self._to_numpy(y, is_X=False).reshape(-1, 1)
-        self._check_input_output(X, y)
+        return self._train_regression(X, y, reset=not self.is_fitted, incremental=True)
+
+    def _predict_scores(self, X):
         if not self.is_fitted:
-            ## Check parameters
-            self.act_func = getattr(activator, self.act_name)
-            self.weight_randomer = self._get_weight_initializer(self.weight_initializer)
+            raise NotFittedError(f"{self.__class__.__name__} is not fitted. Call fit or partial_fit first.")
+        values = self._validate_X(X)
+        return self._predict_readout(values)
 
-            self._init_weights()
-            D = self._get_D(X)
-            self.weights["Wioho"] = np.zeros((D.shape[1], self.size_output))
-            self.P = np.eye(D.shape[1]) * 1e5
-            self.is_fitted = True
-
-        # Batch update
-        D = self._get_D(X)
-        self.weights["Wioho"] = np.reshape(self.weights["Wioho"], (D.shape[1], self.size_output))
-        for idx in range(D.shape[0]):
-            d_i = D[idx:idx + 1, :]     # (1, D.shape[1])
-            y_i = y[idx:idx + 1, :]     # (1, self.size_output)
-            P_dT = self.P @ d_i.T
-            k = P_dT / (1.0 + d_i @ P_dT)
-            self.weights["Wioho"] += k @ (y_i - d_i @ self.weights["Wioho"])
-            self.P = self.P - k @ d_i @ self.P
-        return self
+    def _predict_readout(self, X):
+        return self._get_D(X) @ self.weights["Wioho"]
 
     def predict(self, X):
         """
@@ -261,9 +344,7 @@ class BaseRVFL(BaseEstimator):
         y_pred : ndarray of shape (n_samples,) or (n_samples, n_outputs)
             Predicted continuous target values.
         """
-        X = self._to_numpy(X, is_X=True)
-        D = self._get_D(X)
-        return D @ self.weights["Wioho"]
+        return self._predict_scores(X)
 
     def __call__(self, X):
         return self.predict(X)
@@ -281,14 +362,30 @@ class BaseRVFL(BaseEstimator):
 
     def set_weights(self, weights):
         """
-        Set the weights for the RVFL model.
+        Supply fixed hidden weights for subsequent fits.
+
+        ``Wh`` has shape ``(size_hidden, n_features)`` and ``bh`` has shape
+        ``(size_hidden,)``. Either may be omitted to use the initializer.
+        Passing an empty mapping clears the overrides. A new fit computes
+        its own output weights. Supplying ``Wioho`` also sets the current
+        output weights of a fitted model for prediction.
 
         Parameters
         ----------
-        weights : dict
-            Dictionary containing the weights to set.
+        weights : mapping
+            Mapping from parameter names to real-valued arrays. The arrays
+            are copied so training cannot mutate the supplied data.
         """
-        self.weights = weights
+        if not isinstance(weights, Mapping):
+            raise TypeError("weights must be a mapping of parameter names to arrays.")
+        copied = {key: check_array(value, ensure_2d=False, allow_nd=True, dtype=float, copy=True)
+                  for key, value in weights.items()}
+        self._hidden_weights = {key: value.copy() for key, value in copied.items() if key != "Wioho"}
+        if not self.is_fitted:
+            self.weights = copied
+        elif "Wioho" in copied:
+            self.weights.update(copied)
+            self.P = self._gram = None
 
     def get_weights_size(self):
         """
@@ -299,53 +396,70 @@ class BaseRVFL(BaseEstimator):
         size : int
             Total number of parameters across all weights.
         """
-        return np.sum([item.size for item in self.weights.values()])
+        return sum(item.size for item in self.weights.values())
 
     def _evaluate_reg(self, y_true, y_pred, list_metrics=("MSE", "MAE")):
-        y_true = self._to_numpy(y_true, is_X=False)
+        y_true = np.asarray(y_true)
         rm = RegressionMetric(y_true=y_true, y_pred=y_pred)
         return rm.get_metrics_by_list_names(list_metrics)
 
     def _evaluate_cls(self, y_true, y_pred, list_metrics=("AS", "RS")):
-        y_true = self._to_numpy(y_true, is_X=False)
-        cm = ClassificationMetric(y_true, y_pred)
-        return cm.get_metrics_by_list_names(list_metrics)
+        y_true = np.asarray(y_true)
+        y_pred = np.asarray(y_pred)
+        if y_pred.ndim == 2 and y_pred.shape[1] > 1:
+            labels = self.ohe_scaler
+            encoded = labels.transform(y_true) if self.is_fitted else None
+            return self._classification_metrics(y_true, y_pred, encoded, list_metrics)
+        return self._classification_metrics(y_true, y_pred, None, list_metrics)
+
+    @staticmethod
+    def _classification_metrics(y_true, y_pred, encoded, list_metrics):
+        results = {}
+        for metric in list_metrics:
+            metric_name = "HGL" if metric == "HL" else metric
+            if encoded is not None and metric_name == "HGL":
+                correct = encoded.astype(bool)
+                other = np.max(np.where(correct, -np.inf, y_pred), axis=1)
+                margin = np.sum(y_pred * encoded, axis=1) - other
+                results[metric] = float(np.mean(np.maximum(0, 1 - margin)))
+                continue
+            use_one_hot = metric_name in ("CEL", "KLDL", "BSL", "TKAS", "APS", "ECE", "MCE")
+            targets = encoded if use_one_hot and encoded is not None else y_true
+            cm = ClassificationMetric(targets, y_pred)
+            options = {"average": "macro"} if metric_name in CLASS_AVERAGED_METRICS else None
+            results[metric] = cm.get_metric_by_name(metric_name, options)[metric_name]
+        return results
 
     def _score_reg(self, X, y, metric="RMSE"):
         y_pred = self.predict(X)
-        return RegressionMetric(y, y_pred).get_metric_by_name(metric)[metric]
+        results = self._evaluate_reg(y, y_pred, (metric,))
+        return float(np.mean(results[metric]))
 
     def _scores_reg(self, X, y, list_metrics=("MSE", "MAE")):
         y_pred = self.predict(X)
         return self._evaluate_reg(y_true=y, y_pred=y_pred, list_metrics=list_metrics)
 
     def _score_cls(self, X, y, metric="AS"):
-        return_prob = False
-        if self.n_labels > 2:
-            if metric in self.CLS_OBJ_LOSSES:
-                return_prob = True
-        if return_prob:
-            y_pred = self.predict_proba(X)
-        else:
-            y_pred = self.predict(X)
-        cm = ClassificationMetric(y_true=y, y_pred=y_pred)
-        return cm.get_metric_by_name(metric)[metric]
+        return self._scores_cls(X, y, (metric,))[metric]
 
     def _scores_cls(self, X, y, list_metrics=("AS", "RS")):
-        list_errors = list(set(list_metrics) & set(self.CLS_OBJ_LOSSES))
-        t1 = {}
-        if len(list_errors) > 0:
-            return_prob = False
-            if self.n_labels > 2:
-                return_prob = True
-            if return_prob:
-                y_pred = self.predict_proba(X)
-            else:
-                y_pred = self.predict(X)
-            t1 = self._evaluate_cls(y_true=y, y_pred=y_pred, list_metrics=list_errors)
-        y_pred = self.predict(X)
-        t2 = self._evaluate_cls(y_true=y, y_pred=y_pred, list_metrics=list_metrics)
-        return {**t2, **t1}
+        probabilities = self.predict_proba(X)
+        score_metrics = [metric for metric in list_metrics if metric in self._PROBABILITY_METRICS]
+        label_metrics = [metric for metric in list_metrics if metric not in self._PROBABILITY_METRICS]
+        result = {}
+        if score_metrics:
+            y_true = np.asarray(y)
+            encoded = self.ohe_scaler.transform(y_true)
+            if self.n_labels == 1:
+                # The single known class has probability one in every row.
+                zero_losses = set(self.CLS_OBJ_LOSSES).intersection(score_metrics)
+                result.update(dict.fromkeys(zero_losses, 0.0))
+                score_metrics = [metric for metric in score_metrics if metric not in zero_losses]
+            result.update(self._classification_metrics(y_true, probabilities, encoded, score_metrics))
+        if label_metrics:
+            labels = self.ohe_scaler.inverse_transform(probabilities)
+            result.update(self._evaluate_cls(y, labels, label_metrics))
+        return {metric: result[metric] for metric in list_metrics}
 
     def score(self, X, y):
         """Default interface for score function"""
@@ -369,7 +483,7 @@ class BaseRVFL(BaseEstimator):
         filename : name of the file, needs to have ".csv" extension
         """
         Path(save_path).mkdir(parents=True, exist_ok=True)
-        if self.loss_train is None:
+        if self.loss_train is None or all(loss is None for loss in self.loss_train):
             print(f"{self.__class__.__name__} network doesn't have training loss!")
         else:
             data = {"epoch": list(range(1, len(self.loss_train) + 1)), "loss": self.loss_train}
@@ -414,8 +528,17 @@ class BaseRVFL(BaseEstimator):
         """
         Path(save_path).mkdir(parents=True, exist_ok=True)
         y_pred = self.predict(X)
-        data = {"y_true": np.squeeze(np.asarray(y_true)), "y_pred": np.squeeze(np.asarray(y_pred))}
-        pd.DataFrame(data).to_csv(f"{save_path}/{filename}", index=False)
+        check_consistent_length(y_true, y_pred)
+        actual = np.asarray(y_true).reshape(len(y_pred), -1)
+        predicted = np.asarray(y_pred).reshape(len(y_pred), -1)
+        if actual.shape != predicted.shape:
+            raise ValueError("y_true must match the shape of the model predictions.")
+        if predicted.shape[1] == 1:
+            data = {"y_true": actual[:, 0], "y_pred": predicted[:, 0]}
+        else:
+            data = {f"{name}_{i}": array[:, i] for name, array in (("y_true", actual), ("y_pred", predicted))
+                    for i in range(array.shape[1])}
+        pd.DataFrame(data).to_csv(Path(save_path) / filename, index=False)
 
     def save_model(self, save_path="history", filename="network.pkl"):
         """
@@ -431,7 +554,8 @@ class BaseRVFL(BaseEstimator):
         Path(save_path).mkdir(parents=True, exist_ok=True)
         if filename[-4:] != ".pkl":
             filename += ".pkl"
-        pickle.dump(self, open(f"{save_path}/{filename}", 'wb'))
+        with (Path(save_path) / filename).open("wb") as file:
+            pickle.dump(self, file)
 
     @staticmethod
     def load_model(load_path="history", filename="network.pkl"):
@@ -452,4 +576,5 @@ class BaseRVFL(BaseEstimator):
         """
         if filename[-4:] != ".pkl":
             filename += ".pkl"
-        return pickle.load(open(f"{load_path}/{filename}", 'rb'))
+        with (Path(load_path) / filename).open("rb") as file:
+            return pickle.load(file)

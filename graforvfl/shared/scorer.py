@@ -4,6 +4,7 @@
 #       Github: https://github.com/thieu1995        %                         
 # --------------------------------------------------%
 
+from inspect import signature
 from sklearn.model_selection import cross_val_score
 from sklearn.model_selection import cross_val_predict
 from sklearn.model_selection import cross_validate
@@ -13,6 +14,18 @@ from sklearn.model_selection import validation_curve
 from permetrics.regression import RegressionMetric
 from permetrics.classification import ClassificationMetric
 from sklearn.metrics import make_scorer
+
+
+CLASS_PROBABILITY_METRICS = (
+    "CEL", "HL", "HGL", "KLDL", "BSL", "TKAS", "APS", "ECE", "MCE", "ROC-AUC", "ROC", "AUC", "RAS", "GINI"
+)
+CLASS_AVERAGED_METRICS = ("PS", "NPV", "RS", "SS", "F1S", "F2S", "FBS", "MCC", "HML", "LS", "CKS", "JSI", "JSS", "GMS")
+
+__all__ = [
+    "cross_val_score", "cross_val_predict", "cross_validate", "learning_curve", "permutation_test_score",
+    "validation_curve", "get_metrics", "get_all_regression_metrics", "get_all_classification_metrics",
+    "get_metric_sklearn",
+]
 
 
 def get_metrics(problem, y_true, y_pred, metrics=None, testcase="test"):
@@ -38,15 +51,18 @@ def get_metrics(problem, y_true, y_pred, metrics=None, testcase="test"):
         ValueError: If the `metrics` parameter is not a list or dictionary.
     """
     if problem == "regression":
-        evaluator = RegressionMetric(y_true, y_pred)
-        paras = [{}, ] * len(metrics)   # Create empty parameter lists for metrics
+        evaluator, default, params = RegressionMetric(y_true, y_pred), ("MSE", "MAE"), {}
+    elif problem == "classification":
+        evaluator, default, params = ClassificationMetric(y_true, y_pred), ("AS", "RS"), {"average": "weighted"}
     else:
-        evaluator = ClassificationMetric(y_true, y_pred)
-        paras = [{"average": "weighted"}, ] * len(metrics)  # Set default parameters for classification metrics
-    if type(metrics) is dict:
+        raise ValueError("problem must be 'regression' or 'classification'.")
+    metrics = default if metrics is None else metrics
+    if isinstance(metrics, dict):
         result = evaluator.get_metrics_by_dict(metrics)     # Calculate metrics using a dictionary
-    elif type(metrics) in (tuple, list):
-        result = evaluator.get_metrics_by_list_names(metrics, paras)    # Calculate metrics using a list of names and parameters
+    elif isinstance(metrics, (tuple, list)):
+        names = ["HGL" if problem == "classification" and name == "HL" else name for name in metrics]
+        values = evaluator.get_metrics_by_list_names(names, [params.copy() for _ in names])
+        result = {key: values[name] for key, name in zip(metrics, names)}
     else:
         raise ValueError("metrics parameter should be a list or dict")
     final_result = {}
@@ -88,6 +104,8 @@ def get_all_classification_metrics():
     for key, value in ClassificationMetric.SUPPORT.items():
         if value["type"] in ("min", "max"):
             dict_results[key] = value["type"]   # Add supported metrics and their optimization types
+    if "HGL" in dict_results:
+        dict_results.setdefault("HL", dict_results["HGL"])
     return dict_results
 
 
@@ -109,23 +127,21 @@ def get_metric_sklearn(task="classification", metric_names=None):
           dict: A dictionary of scorers for scikit-learn cross-validation.
       """
     if task == "classification":
-        met = ClassificationMetric()
+        met, supported = ClassificationMetric(), get_all_classification_metrics()
+    elif task == "regression":
+        met, supported = RegressionMetric(), get_all_regression_metrics()
     else:
-        met = RegressionMetric()
-    # Initialize an empty dictionary to hold scorers
+        raise ValueError("task must be 'regression' or 'classification'.")
+    default = ("AS",) if task == "classification" else ("R2",)
+    metric_names = default if metric_names is None else metric_names
+    response_method = "response_method" in signature(make_scorer).parameters
     scorers = {}
-    # Loop through metric names, dynamically create scorers, and add them to the dictionary
     for metric_name in metric_names:
-        # Get the method from the metrics instance
-        if hasattr(met, metric_name):
-            metric_method = getattr(met, metric_name.upper())
-        else:
+        if metric_name not in supported:
             continue
-        # Convert the method to a scorer using make_scorer
-        if met.SUPPORT[metric_name]["type"] == "min":
-            greater_is_better = False
-        else:
-            greater_is_better = True
-        scorers[metric_name] = make_scorer(metric_method, greater_is_better=greater_is_better)
-    # Now, you can use this scorers dictionary
+        name = "HGL" if task == "classification" and metric_name == "HL" else metric_name
+        options = {"average": "macro"} if task == "classification" and name in CLASS_AVERAGED_METRICS else {}
+        if task == "classification" and metric_name in CLASS_PROBABILITY_METRICS:
+            options = {"response_method": "predict_proba"} if response_method else {"needs_proba": True}
+        scorers[metric_name] = make_scorer(getattr(met, name), greater_is_better=supported[metric_name] == "max", **options)
     return scorers

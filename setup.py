@@ -5,28 +5,20 @@
 # --------------------------------------------------%
 
 import setuptools
-import os
 import re
+from pathlib import Path
 
 
-with open("requirements.txt") as f:
-    REQUIREMENTS = f.read().splitlines()
+ROOT = Path(__file__).resolve().parent
+REQUIREMENTS = (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
 
 
 def get_version():
-    init_path = os.path.join(os.path.dirname(__file__), 'graforvfl', '__init__.py')
-    with open(init_path, 'r', encoding='utf-8') as f:
-        init_content = f.read()
+    init_content = (ROOT / "graforvfl" / "__init__.py").read_text(encoding="utf-8")
     version_match = re.search(r"^__version__ = ['\"]([^'\"]+)['\"]", init_content, re.M)
     if version_match:
         return version_match.group(1)
     raise RuntimeError("Unable to find version string.")
-
-
-def readme():
-    with open('README.md', encoding='utf-8') as f:
-        res = f.read()
-    return res
 
 
 setuptools.setup(
@@ -35,13 +27,13 @@ setuptools.setup(
     author="Thieu",
     author_email="nguyenthieu2102@gmail.com",
     description="GrafoRVFL: A Gradient-Free Optimization Framework for Boosting Random Vector Functional Link Network",
-    long_description=readme(),
+    long_description=(ROOT / "README.md").read_text(encoding="utf-8"),
     long_description_content_type="text/markdown",
     keywords=["random vector functional link", "machine learning", "artificial intelligence",
               "deep learning", "neural networks", "single hidden layer network",
               "random projection", "RVFL", "feed-forward neural network", "artificial neural network",
               "classification", "regression", "supervised learning", "online learning", "generalization",
-              "optimization algorithms", "Kernel RVFL", "Cross-validation"
+              "optimization algorithms", "Cross-validation",
               "Genetic algorithm (GA)", "Particle swarm optimization (PSO)", "Ant colony optimization (ACO)",
               "Differential evolution (DE)", "Simulated annealing", "Grey wolf optimizer (GWO)",
               "Whale Optimization Algorithm (WOA)", "confusion matrix", "recall", "precision", "accuracy",
@@ -49,7 +41,7 @@ setuptools.setup(
               "Global optimization", "Convergence analysis", "Search space exploration", "Local search",
               "Computational intelligence", "Robust optimization", "metaheuristic", "metaheuristic algorithms",
               "nature-inspired computing", "nature-inspired algorithms", "swarm-based computation",
-              "metaheuristic-based RVFL", "gradient-free optimization" "gradient-free optimized RVFL", "metaheuristic-optimized RVFL",
+              "metaheuristic-based RVFL", "gradient-free optimization", "gradient-free optimized RVFL", "metaheuristic-optimized RVFL",
               "Performance analysis", "Intelligent optimization", "Simulations"],
     url="https://github.com/thieu1995/GrafoRVFL",
     project_urls={
@@ -61,14 +53,13 @@ setuptools.setup(
     },
     packages=setuptools.find_packages(exclude=['tests*', 'examples*']),
     include_package_data=True,
-    license="GPLv3",
+    license="MIT",
     classifiers=[
         "Development Status :: 5 - Production/Stable",
         "Intended Audience :: Developers",
         "Intended Audience :: Education",
         "Intended Audience :: Information Technology",
         "Intended Audience :: Science/Research",
-        "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
         "Natural Language :: English",
         "Programming Language :: Python :: 3.8",
         "Programming Language :: Python :: 3.9",
@@ -76,6 +67,8 @@ setuptools.setup(
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
         "Programming Language :: Python :: 3.13",
+        "Programming Language :: Python :: 3.14",
+        "Programming Language :: Python :: 3.15",
         "Topic :: System :: Benchmark",
         "Topic :: Scientific/Engineering",
         "Topic :: Scientific/Engineering :: Mathematics",
@@ -90,7 +83,7 @@ setuptools.setup(
     ],
     install_requires=REQUIREMENTS,
     extras_require={
-        "dev": ["pytest==7.1.2", "pytest-cov==4.0.0", "flake8>=4.0.1"],
+        "dev": ["pytest>=7.1.2", "pytest-cov>=4.0.0", "flake8>=4.0.1"],
     },
     python_requires='>=3.8',
 )

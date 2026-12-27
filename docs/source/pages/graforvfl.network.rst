@@ -40,3 +40,28 @@ graforvfl.network.standard\_rvfl module
    :members:
    :undoc-members:
    :show-inheritance:
+   :exclude-members: set_partial_fit_request
+
+graforvfl.network.deep\_rvfl module
+-----------------------------------
+
+.. automodule:: graforvfl.network.deep_rvfl
+   :members:
+   :show-inheritance:
+   :exclude-members: set_partial_fit_request
+
+graforvfl.network.ensemble\_deep\_rvfl module
+---------------------------------------------
+
+.. automodule:: graforvfl.network.ensemble_deep_rvfl
+   :members:
+   :show-inheritance:
+   :exclude-members: set_partial_fit_request
+
+graforvfl.network.lite\_rvfl module
+-----------------------------------
+
+.. automodule:: graforvfl.network.lite_rvfl
+   :members:
+   :show-inheritance:
+   :exclude-members: set_partial_fit_request
