@@ -11,6 +11,7 @@ from copy import deepcopy
 import numpy as np
 import pandas as pd
 from pathlib import Path
+from sklearn.base import clone
 from sklearn.model_selection import KFold, StratifiedKFold
 from sklearn.utils.validation import check_consistent_length, column_or_1d
 from mealpy import Problem, get_optimizer_by_class, Optimizer, IntegerVar, StringVar, FloatVar
@@ -26,6 +27,16 @@ def _cv_splits(X, y, cv, classification, shuffle, seed):
     splitter = StratifiedKFold if classification else KFold
     kfold = splitter(n_splits=n_splits, shuffle=shuffle, random_state=seed if shuffle else None)
     return list(kfold.split(X, column_or_1d(y) if classification else y))
+
+
+def _make_estimator(model_class, estimator, parameters, seed):
+    params = parameters.copy()
+    if estimator is None:
+        params.setdefault("seed", seed)
+        return model_class(**params)
+    if seed is not None:
+        params.setdefault("seed", seed)
+    return clone(estimator).set_params(**params)
 
 
 class HyperparameterProblem(Problem):
@@ -66,8 +77,9 @@ class HyperparameterProblem(Problem):
     """
 
     def __init__(self, bounds=None, minmax="max", X=None, y=None, model_class=None,
-                 metric_class=None, obj_name=None, cv=None, shuffle=True, seed=None, **kwargs):
+                 metric_class=None, obj_name=None, cv=None, shuffle=True, seed=None, estimator=None, **kwargs):
         self.model_class = model_class
+        self.estimator = estimator
         self.X = np.asarray(X)
         self.y = np.asarray(y)
         self.metric_class = metric_class
@@ -78,7 +90,7 @@ class HyperparameterProblem(Problem):
 
     def obj_func(self, x):
         params = self.decode_solution(x)
-        model = self.model_class(**params, seed=self.seed)
+        model = _make_estimator(self.model_class, self.estimator, params, self.seed)
         scores = []
         for train_idx, test_idx in self.splits:
             model.fit(self.X[train_idx], self.y[train_idx])
@@ -138,6 +150,11 @@ class GfoRvflCV:
     termination : any, optional
         Termination criteria for optimization (default is None).
 
+    estimator : RvflRegressor or RvflClassifier, optional
+        An RVFL estimator configured for the specified problem type. The search
+        clones its constructor parameters and tunes those named in the bounds.
+        Set ``seed`` on the search to use it for the optimizer, folds, and model.
+
     Examples
     --------
     >>> from sklearn.datasets import load_iris
@@ -157,7 +174,7 @@ class GfoRvflCV:
     def __init__(self, problem_type="regression", bounds=None,
                  optim="OriginalWOA", optim_params=None,
                  scoring=None, cv=None, seed=None, verbose=True,
-                 mode='single', n_workers=None, termination=None, **kwargs):
+                 mode='single', n_workers=None, termination=None, estimator=None, **kwargs):
         self.scoring, self.minmax = self._get_scoring(problem_type, scoring)
         if problem_type == "regression":
             self.network_class = RvflRegressor
@@ -165,6 +182,9 @@ class GfoRvflCV:
         else:
             self.network_class = RvflClassifier
             self.metric_class = ClassificationMetric
+        if estimator is not None and not isinstance(estimator, self.network_class):
+            raise TypeError(f"estimator must be an instance of {self.network_class.__name__} for {problem_type}.")
+        self.estimator = estimator
         self.seed = seed
         self.problem_type = problem_type
         self.bounds = bounds
@@ -239,11 +259,12 @@ class GfoRvflCV:
     def fit(self, X, y):
         optim = self._set_optimizer(getattr(self, "_optimizer_spec", self.optim), self.optim_params)
         options = {"log_to": "console" if self.verbose else "None", **self.kwargs}
+        template = getattr(self, "estimator", None)
         problem = HyperparameterProblem(self.bounds, self.minmax, X, y, self.network_class, self.metric_class,
-                                        obj_name=self.scoring, cv=self.cv, seed=self.seed, **options)
+                                        obj_name=self.scoring, cv=self.cv, seed=self.seed, estimator=template, **options)
         best = optim.solve(problem, seed=self.seed, mode=self.mode, termination=self.termination, n_workers=self.n_workers)
         best_params = problem.decode_solution(best.solution)
-        estimator = self.network_class(**best_params, seed=self.seed).fit(X, y)
+        estimator = _make_estimator(self.network_class, template, best_params, self.seed).fit(X, y)
         self.optim, self.problem = optim, problem
         self.best_params, self.best_estimator = best_params, estimator
         self.loss_train = optim.history.list_global_best_fit

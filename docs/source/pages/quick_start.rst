@@ -77,6 +77,34 @@ and trains the best estimator on the full training split.
    print(search.best_params)
    print(search.scores(data.X_test, data.y_test, ("AS", "F1S")))
 
+Deep RVFL
+=========
+
+``DeepRvflRegressor`` and ``DeepRvflClassifier`` use stacked, fixed random
+projections. Their shared readout sees the original features and all hidden
+layers. Pass one of these estimators to ``GfoRvflCV`` to tune depth or width.
+See the architecture in `Shi et al. (2021) <https://arxiv.org/abs/1907.00350>`_.
+
+.. code-block:: python
+
+   from graforvfl import DeepRvflClassifier, GfoRvflCV, IntegerVar
+   from sklearn.datasets import load_iris
+
+   X, y = load_iris(return_X_y=True)
+   deep_search = GfoRvflCV(
+       problem_type="classification",
+       estimator=DeepRvflClassifier(size_hidden=12, reg_alpha=0.1),
+       bounds=[IntegerVar(lb=1, ub=4, name="n_layers")],
+       optim_params={"epoch": 5, "pop_size": 10},
+       seed=42,
+       verbose=False,
+   )
+   deep_search.fit(X, y)
+   print(deep_search.best_params)
+
+For fixed projections, the first layer uses ``Wh`` and ``bh``. Later layers
+use ``Wh_2``, ``bh_2``, and subsequent numbered keys.
+
 Saving results
 ==============
 

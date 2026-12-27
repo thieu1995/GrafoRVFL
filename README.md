@@ -31,6 +31,7 @@ ML workflows. GrafoRVFL enables hyperparameter tuning for RVFL networks without 
 - 🧠 Estimators:
   - `RvflRegressor`
   - `RvflClassifier`
+  - `DeepRvflRegressor` and `DeepRvflClassifier`
   - `GfoRvflCV`
   - `GfoRvflTuner`
   - `GfoRvflComparator`

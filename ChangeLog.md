@@ -4,6 +4,7 @@
 - Preserve user-supplied hidden weights during batch and incremental training. See [issue #1](https://github.com/thieu1995/GrafoRVFL/issues/1).
 - Make seeded hidden projections, cross-validation, optimizer tuning, and comparison trials repeatable.
 - Fix incremental ridge updates, multi-output regression, classifier probabilities and scoring, and Yeo–Johnson scaling.
+- Add deep RVFL regressors and classifiers with batch and incremental readouts, and allow these estimators in `GfoRvflCV`.
 
 # Version 2.2.0
 

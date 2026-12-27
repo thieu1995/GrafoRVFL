@@ -41,3 +41,11 @@ graforvfl.network.standard\_rvfl module
    :undoc-members:
    :show-inheritance:
    :exclude-members: set_partial_fit_request
+
+graforvfl.network.deep\_rvfl module
+-----------------------------------
+
+.. automodule:: graforvfl.network.deep_rvfl
+   :members:
+   :show-inheritance:
+   :exclude-members: set_partial_fit_request
