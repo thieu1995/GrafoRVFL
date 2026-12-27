@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 from sklearn.base import clone, is_classifier, is_regressor
 from sklearn.exceptions import NotFittedError
-from sklearn.metrics import log_loss
+from sklearn.metrics import f1_score, log_loss
 
 from graforvfl import RvflClassifier, RvflRegressor
 
@@ -89,3 +89,13 @@ def test_classifier_counts_labels_and_uses_probabilities_in_losses():
     model.fit(X.iloc[:2], y[:2])
     np.testing.assert_array_equal(model.predict_proba(X), np.ones((4, 1)))
     np.testing.assert_array_equal(model.predict(X), ["cold"] * 4)
+
+
+def test_classification_metrics_support_multiclass_and_string_labels():
+    X = np.arange(9).reshape(-1, 1)
+    labels = ["low"] * 3 + ["mid"] * 3 + ["high"] * 3
+    model = RvflClassifier(seed=0, reg_alpha=0.1).fit(X, labels)
+    expected = f1_score(labels, model.predict(X), average="macro")
+    assert model.scores(X, labels, ("F1S",))["F1S"] == pytest.approx(expected)
+    binary = RvflClassifier(seed=0).fit(X[:6], labels[:6])
+    assert binary.scores(X[:6], labels[:6], ("RS",))["RS"] == 1

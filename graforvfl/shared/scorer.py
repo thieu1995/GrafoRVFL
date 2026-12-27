@@ -19,6 +19,7 @@ from sklearn.metrics import make_scorer
 CLASS_PROBABILITY_METRICS = (
     "CEL", "HL", "HGL", "KLDL", "BSL", "TKAS", "APS", "ECE", "MCE", "ROC-AUC", "ROC", "AUC", "RAS", "GINI"
 )
+CLASS_AVERAGED_METRICS = ("PS", "NPV", "RS", "SS", "F1S", "F2S", "FBS", "LS", "JSI", "JSS", "GMS")
 
 __all__ = [
     "cross_val_score", "cross_val_predict", "cross_validate", "learning_curve", "permutation_test_score",
@@ -139,7 +140,7 @@ def get_metric_sklearn(task="classification", metric_names=None):
         if metric_name not in supported:
             continue
         name = "HGL" if task == "classification" and metric_name == "HL" else metric_name
-        options = {}
+        options = {"average": "macro"} if task == "classification" and name in CLASS_AVERAGED_METRICS else {}
         if task == "classification" and metric_name in CLASS_PROBABILITY_METRICS:
             options = {"response_method": "predict_proba"} if response_method else {"needs_proba": True}
         scorers[metric_name] = make_scorer(getattr(met, name), greater_is_better=supported[metric_name] == "max", **options)

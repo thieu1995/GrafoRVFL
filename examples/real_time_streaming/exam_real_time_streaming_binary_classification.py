@@ -8,7 +8,6 @@ import time
 import numpy as np
 from sklearn.datasets import load_breast_cancer
 from sklearn.model_selection import train_test_split
-from permetrics import ClassificationMetric
 from graforvfl import RvflClassifier, DataTransformer
 
 
@@ -29,7 +28,7 @@ def fully_online_learning():
     X_train_stream, X_test, y_train_stream, y_test = train_test_split(X_all, y_all, test_size=0.3, random_state=42)
 
     # Step 3: Scale features
-    dt = DataTransformer().fit(X_train_stream)
+    dt = DataTransformer("log1p").fit(X_train_stream[:1])
     X_train_stream = dt.transform(X_train_stream)
     X_test = dt.transform(X_test)
 
@@ -47,9 +46,7 @@ def fully_online_learning():
 
         # === Evaluate one after 10 samples ===
         if (i + 1) % 10 == 0:
-            y_pred = model.predict(X_test)
-            cls = ClassificationMetric(y_true=y_test, y_pred=y_pred)
-            res = cls.get_metrics_by_list_names(['AS', 'PS', 'RS', 'F1S'])
+            res = model.scores(X_test, y_test, ("AS", "PS", "RS", "F1S"))
             print(f"[Step {i + 1}], {res}")
 
         # === Sleep for delay simulation (real-time) ===
@@ -72,8 +69,13 @@ def hybrid_learning():
     # Step 2: Split train and test sets
     X_train, X_test, y_train, y_test = train_test_split(X_all, y_all, test_size=0.3, random_state=42)
 
-    # Step 3: Scale features
+    X_train, X_stream, y_train, y_stream = train_test_split(
+        X_train, y_train, test_size=0.25, stratify=y_train, random_state=42
+    )
+
+    # Step 3: Fit the scaler on the initial batch.
     dt = DataTransformer().fit(X_train)
+    X_stream = dt.transform(X_stream)
     X_train = dt.transform(X_train)
     X_test = dt.transform(X_test)
 
@@ -85,17 +87,15 @@ def hybrid_learning():
     model.fit(X_train, y_train)
 
     # Step 5: Simulate real-time streaming with new data
-    for i in range(40):
-        x_new = X_test[i].reshape(1, -1)
-        y_new = y_test[i].reshape(1, -1)
+    for i, (x, y) in enumerate(zip(X_stream[:40], y_stream[:40])):
+        x_new = x.reshape(1, -1)
+        y_new = y.reshape(1, -1)
 
         # Update model with new data
         model.partial_fit(x_new, y_new)
 
         # Evaluate after each new sample
-        y_pred = model.predict(X_test)
-        cls = ClassificationMetric(y_true=y_test, y_pred=y_pred)
-        res = cls.get_metrics_by_list_names(['AS', 'PS', 'RS', 'F1S'])
+        res = model.scores(X_test, y_test, ("AS", "PS", "RS", "F1S"))
         print(f"[Step {i + 1}], {res}")
 
         time.sleep(0.2)  # Delay to simulate real-time streaming after get new data

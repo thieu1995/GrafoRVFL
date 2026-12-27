@@ -18,15 +18,6 @@ def fully_online_learning():
     # 2: Split train and test sets
     X_train_stream, X_test, y_train_stream, y_test = train_test_split(X, y, test_size=0.3, random_state=42)
 
-    # 3: Scale data
-    dt_x = DataTransformer(scaling_methods=('standard',),).fit(X_train_stream)
-    X_train_stream = dt_x.transform(X_train_stream)
-    X_test = dt_x.transform(X_test)
-
-    dt_y = DataTransformer(scaling_methods=('minmax',),).fit(y_train_stream)
-    y_train_stream = dt_y.transform(y_train_stream)
-    y_test = dt_y.transform(y_test)
-
     # 4. Define the model
     model = RvflRegressor(size_hidden=20, act_name='sigmoid', weight_initializer="random_normal", reg_alpha=0.01, seed=42)
 
@@ -61,13 +52,17 @@ def hybrid_learning():
     # Step 2: Split train and test sets
     X_train, X_test, y_train, y_test = train_test_split(X_all, y_all, test_size=0.3, random_state=42)
 
-    # Step 3: Scale data
+    X_train, X_stream, y_train, y_stream = train_test_split(X_train, y_train, test_size=0.25, random_state=42)
+
+    # Step 3: Fit the scalers on the initial batch.
     dt_x = DataTransformer(scaling_methods=('standard',),).fit(X_train)
     X_train = dt_x.transform(X_train)
+    X_stream = dt_x.transform(X_stream)
     X_test = dt_x.transform(X_test)
 
     dt_y = DataTransformer(scaling_methods=('minmax',),).fit(y_train)
     y_train = dt_y.transform(y_train)
+    y_stream = dt_y.transform(y_stream)
     y_test = dt_y.transform(y_test)
 
     # Step 4: Define model
@@ -78,9 +73,9 @@ def hybrid_learning():
     model.fit(X_train, y_train)
 
     # Step 5: Simulate real-time streaming with new data
-    for i in range(40):
-        x_new = X_test[i].reshape(1, -1)
-        y_new = y_test[i].reshape(1, -1)
+    for i, (x, y) in enumerate(zip(X_stream[:40], y_stream[:40])):
+        x_new = x.reshape(1, -1)
+        y_new = y.reshape(1, -1)
 
         # Update model with new data
         model.partial_fit(x_new, y_new)

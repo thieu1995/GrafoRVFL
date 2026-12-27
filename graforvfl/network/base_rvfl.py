@@ -20,7 +20,7 @@ from sklearn.exceptions import NotFittedError
 from sklearn.linear_model import Ridge
 from sklearn.utils.validation import check_array, check_consistent_length
 from graforvfl.shared import activator, boundary_controller, randomer
-from graforvfl.shared.scorer import get_all_regression_metrics, get_all_classification_metrics
+from graforvfl.shared.scorer import CLASS_AVERAGED_METRICS, get_all_regression_metrics, get_all_classification_metrics
 
 
 class BaseRVFL(BaseEstimator):
@@ -426,7 +426,14 @@ class BaseRVFL(BaseEstimator):
             use_one_hot = metric_name in ("CEL", "KLDL", "BSL", "TKAS", "APS", "ECE", "MCE")
             targets = encoded if use_one_hot and encoded is not None else y_true
             cm = ClassificationMetric(targets, y_pred)
-            results[metric] = cm.get_metric_by_name(metric_name)[metric_name]
+            options = {}
+            if metric_name in CLASS_AVERAGED_METRICS:
+                _, _, labels, _ = cm.get_processed_data()
+                if len(labels) > 2:
+                    options = {"average": "macro"}
+                elif len(labels) == 2 and 1 not in labels:
+                    options = {"pos_label": max(labels)}
+            results[metric] = cm.get_metric_by_name(metric_name, options)[metric_name]
         return results
 
     def _score_reg(self, X, y, metric="RMSE"):
