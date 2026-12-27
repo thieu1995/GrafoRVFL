@@ -125,6 +125,26 @@ averages the per-layer softmax probabilities. Both estimators support
    classifier.partial_fit(X[75:], y[75:])
    print(classifier.predict_proba(X[:2]))
 
+Streaming with concept drift
+============================
+
+``LiteRvflRegressor`` and ``LiteRvflClassifier`` give recent observations
+more influence on the readout. The implementation uses the bounded
+weighting proposed by `Hu, Liu, and He (2025) <https://arxiv.org/abs/2506.08063>`_.
+Pass samples in arrival order. A sample aged by ``k`` observations has
+weight ``forgetting_factor ** k``, with a fixed positive ``reg_alpha``.
+The estimator retains the weighted statistics, so each update needs only
+the new batch. Use ``forgetting_factor=1`` to keep equal weights.
+
+.. code-block:: python
+
+   from graforvfl import LiteRvflRegressor
+
+   model = LiteRvflRegressor(reg_alpha=0.05, forgetting_factor=0.95, seed=42)
+   model.partial_fit([[0.5], [1.0], [1.5]], [0.5, 1.0, 1.5])
+   model.partial_fit([[0.5], [1.0], [1.5]], [-0.5, -1.0, -1.5])
+   print(model.predict([[1.0]]))
+
 Saving results
 ==============
 
