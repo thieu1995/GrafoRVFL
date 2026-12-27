@@ -5,6 +5,7 @@
 - Make seeded hidden projections, cross-validation, optimizer tuning, and comparison trials repeatable.
 - Fix incremental ridge updates, multi-output regression, classifier probabilities and scoring, and Yeo–Johnson scaling.
 - Add deep RVFL regressors and classifiers with batch and incremental readouts, and allow these estimators in `GfoRvflCV`.
+- Add ensemble deep RVFL with input skip connections and a separate readout per hidden layer.
 
 # Version 2.2.0
 

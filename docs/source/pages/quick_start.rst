@@ -105,6 +105,26 @@ See the architecture in `Shi et al. (2021) <https://arxiv.org/abs/1907.00350>`_.
 For fixed projections, the first layer uses ``Wh`` and ``bh``. Later layers
 use ``Wh_2``, ``bh_2``, and subsequent numbered keys.
 
+Ensemble deep RVFL
+==================
+
+``EnsembleDeepRvflRegressor`` and ``EnsembleDeepRvflClassifier`` fit a separate
+readout for each hidden layer. The original features feed all hidden layers and
+all readouts. The regressor averages the readout predictions, and the classifier
+averages the per-layer softmax probabilities. Both estimators support
+``partial_fit``.
+
+.. code-block:: python
+
+   from graforvfl import EnsembleDeepRvflClassifier
+   from sklearn.datasets import load_iris
+
+   X, y = load_iris(return_X_y=True)
+   classifier = EnsembleDeepRvflClassifier(size_hidden=12, n_layers=3, reg_alpha=0.1, seed=42)
+   classifier.partial_fit(X[:75], y[:75], classes=[0, 1, 2])
+   classifier.partial_fit(X[75:], y[75:])
+   print(classifier.predict_proba(X[:2]))
+
 Saving results
 ==============
 
