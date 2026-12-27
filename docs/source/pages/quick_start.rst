@@ -1,191 +1,122 @@
-============
 Installation
 ============
 
-* Install the `current PyPI release <https://pypi.python.org/pypi/graforvfl />`_
+Install GrafoRVFL from `PyPI <https://pypi.org/project/graforvfl/>`_.
 
 .. code-block:: bash
 
-	$ pip install graforvfl==2.2.0
+   python -m pip install graforvfl
 
-
-* Install directly from source code.
-
-.. code-block:: bash
-
-   $ git clone https://github.com/thieu1995/GrafoRVFL.git
-   $ cd GrafoRVFL
-   $ python setup.py install
-
-* In case, you want to install the development version from Github
+To install a checkout from source, run the following commands.
 
 .. code-block:: bash
 
-   $ pip install git+https://github.com/thieu1995/GrafoRVFL
+   git clone https://github.com/thieu1995/GrafoRVFL.git
+   cd GrafoRVFL
+   python -m pip install .
 
+Verify the installed version.
 
-After installation, you can check the version of installed GrafoRVFL::
+.. code-block:: bash
 
-   $ python
-   >>> import graforvfl
-   >>> graforvfl.__version__
+   python -c "from graforvfl import __version__; print(__version__)"
 
-=========
-Tutorials
-=========
+Training an RVFL model
+======================
 
-In this section, we will explore the usage of the GrafoRVFL model with the assistance of a dataset. While all the
-preprocessing steps mentioned below can be replicated using Scikit-Learn, we have implemented some utility functions
-to provide users with convenience and faster usage.
-
-
-Provided classes
-----------------
-
-Classes that hold Models and Dataset
+``Data`` can hold NumPy arrays or pandas data. ``DataTransformer`` applies
+scalers in sequence and supports scikit-learn pipelines. Fit any preprocessing
+on the training data before transforming the test data.
 
 .. code-block:: python
 
-	from graforvfl import DataTransformer, Data
-	from graforvfl import RvflRegressor, RvflClassifier
-	from graforvfl import GfoRvflCV
+   from graforvfl import Data, DataTransformer, RvflRegressor
+   from sklearn.datasets import load_diabetes
+   from sklearn.pipeline import make_pipeline
 
+   X, y = load_diabetes(return_X_y=True)
+   data = Data(X, y)
+   data.split_train_test(test_size=0.2, random_state=42)
+   model = make_pipeline(
+       DataTransformer(scaling_methods=("standard", "minmax")),
+       RvflRegressor(size_hidden=20, act_name="tanh", reg_alpha=0.5, seed=42),
+   )
+   model.fit(data.X_train, data.y_train)
+   print(model.score(data.X_test, data.y_test))
+   print(model[-1].scores(model[:-1].transform(data.X_test), data.y_test, ("MAE", "RMSE")))
 
-`DataTransformer` class
------------------------
+Use ``RvflClassifier`` for class labels. It accepts strings and integers,
+and the columns of ``predict_proba`` follow the order of ``classes_``.
+For streaming updates, pass the full label set as ``classes`` on the first
+``partial_fit`` call.
 
-We provide many scaler classes that you can select and make a combination of transforming your data via
-`DataTransformer` class. For example: scale data by `Loge` and then `Sqrt` and then `MinMax`.
+Gradient-free tuning
+====================
 
-.. code-block:: python
-
-	from graforvfl import DataTransformer
-	import pandas as pd
-	from sklearn.model_selection import train_test_split
-
-	dataset = pd.read_csv('Position_Salaries.csv')
-	X = dataset.iloc[:, 1:5].values
-	y = dataset.iloc[:, 5].values
-	X_train, y_train, X_test, y_test = train_test_split(X, y, test_size=0.2)
-
-	dt = DataTransformer(scaling_methods=("loge", "sqrt", "minmax"))
-	X_train_scaled = dt.fit_transform(X_train)
-	X_test_scaled = dt.transform(X_test)
-
-
-`Data` class
-------------
-
-+ You can load your dataset into Data class
-+ You can split dataset to train and test set
-+ You can scale dataset without using DataTransformer class
-+ You can scale labels using LabelEncoder
+``GfoRvflCV`` searches the provided Mealpy bounds with cross-validation
+and trains the best estimator on the full training split.
 
 .. code-block:: python
 
-	from graforvfl import Data
-	import pandas as pd
+   from graforvfl import Data, GfoRvflCV, IntegerVar
+   from sklearn.datasets import load_iris
 
-	dataset = pd.read_csv('Position_Salaries.csv')
-	X = dataset.iloc[:, 1:5].values
-	y = dataset.iloc[:, 5].values
+   X, y = load_iris(return_X_y=True)
+   data = Data(X, y)
+   data.split_train_test(test_size=0.2, stratify=y, random_state=42)
+   search = GfoRvflCV(
+       problem_type="classification",
+       bounds=[IntegerVar(lb=4, ub=24, name="size_hidden")],
+       optim="OriginalWOA",
+       optim_params={"epoch": 5, "pop_size": 10},
+       cv=3,
+       seed=42,
+       verbose=False,
+   )
+   search.fit(data.X_train, data.y_train)
+   print(search.best_params)
+   print(search.scores(data.X_test, data.y_test, ("AS", "F1S")))
 
-	data = Data(X, y, name="position_salaries")
+Saving results
+==============
 
-	#### Split dataset into train and test set
-	data.split_train_test(test_size=0.2, shuffle=True, random_state=100, inplace=True)
-
-	#### Feature Scaling
-	data.X_train, scaler_X = data.scale(data.X_train, scaling_methods=("standard", "sqrt", "minmax"))
-	data.X_test = scaler_X.transform(data.X_test)
-
-	data.y_train, scaler_y = data.encode_label(data.y_train)  # This is for classification problem only
-	data.y_test = scaler_y.transform(data.y_test)
-
-
-
-
-`Neural Network` class
-----------------------
-
-.. code-block:: python
-
-	from graforvfl import RvflRegressor, RvflClassifier, GfoRvflCV, IntegerVar, StringVar
-
-	## 1. Use standard RVFL model for regression problem
-	model = RvflRegressor(size_hidden=10, act_name='sigmoid', weight_initializer="random_uniform", alpha=0.5)
-
-	## 2. Use standard RVFL model for classification problem
-	model = RvflClassifier(size_hidden=10, act_name='sigmoid', weight_initializer="random_normal", alpha=0)
-
-
-	## 3. Use Gradient Free Optimization to fine-tune the hyper-parameter of RVFL network for regression problem
-	# Design the boundary (parameters)
-	my_bounds = [
-	    IntegerVar(lb=2, ub=1000, name="size_hidden"),
-	    StringVar(valid_sets=("none", "relu", "leaky_relu", "celu", "prelu", "gelu",
-	                          "elu", "selu", "rrelu", "tanh", "sigmoid"), name="act_name"),
-	    StringVar(valid_sets=("orthogonal", "he_uniform", "he_normal", "glorot_uniform",
-	                           "glorot_normal", "lecun_uniform", "lecun_normal", "random_uniform",
-	                           "random_normal"), name="weight_initializer")
-	]
-	opt_paras = {"name": "WOA", "epoch": 10, "pop_size": 20}
-	model = GfoRvflCV(problem_type="regression", bounds=my_bounds,
-	                optim="OriginalWOA", optim_params=opt_paras,
-	                scoring="MSE", cv=3, seed=42, verbose=True)
-
-
-Supported functions in `model` object
--------------------------------------
+The trained estimator can export metrics and predictions to CSV and save its
+parameters for later use.
 
 .. code-block:: python
 
-	from graforvfl import RvflRegressor, Data
+   estimator = search.best_estimator
+   y_pred = estimator.predict(data.X_test)
+   estimator.save_metrics(data.y_test, y_pred, list_metrics=("AS", "F1S"), save_path="history")
+   estimator.save_y_predicted(data.X_test, data.y_test, save_path="history")
+   estimator.save_model(save_path="history")
+   restored = estimator.load_model(load_path="history")
 
-	data = Data()       # Assumption that you have provided this object like above
+Reproducible experiments
+========================
 
-	model = RvflRegressor(size_hidden=10, act_name='sigmoid', weight_initializer="random_uniform", alpha=0.5)
+Set ``seed`` on the estimator, search, or comparator, and set
+``random_state`` explicitly when splitting data. Record your input order,
+package versions, optimizer mode, and worker count alongside the seed. Parallel
+settings and numerical libraries can affect floating-point results. Use an epoch
+or evaluation limit to reproduce runs that need the same stopping point.
 
-	## Train the model
-	model.fit(data.X_train, data.y_train)
+A seeded fit draws from a local generator. The ``rrelu`` activation draws its
+negative slope at initialization and reuses it during prediction. A comparator
+reuses its trial seeds for each optimizer and includes them in its results.
 
-	## Predicting a new result
-	y_pred = model.predict(data.X_test)
+To fix the random projection for an experiment, provide ``Wh`` with shape
+``(size_hidden, n_features)`` and ``bh`` with shape ``(size_hidden,)``. Either
+can be omitted to use the configured initializer.
 
-	## Calculate metrics using score or scores functions.
-	print(model.score(data.X_test, data.y_test, method="MAE"))
-	print(model.scores(data.X_test, data.y_test, list_metrics=["MAPE", "NNSE", "KGE", "MASE", "R2", "R", "R2S"]))
+.. code-block:: python
 
-	## Calculate metrics using evaluate function
-	print(model.evaluate(data.y_test, y_pred, list_metrics=("MSE", "RMSE", "MAPE", "NSE")))
+   import numpy as np
+   from graforvfl import RvflRegressor
+   from sklearn.datasets import load_diabetes
 
-	## Save performance metrics to csv file
-	model.save_metrics(data.y_test, y_pred, list_metrics=("RMSE", "MAE"), save_path="history", filename="metrics.csv")
-
-	## Save training loss to csv file
-	model.save_loss_train(save_path="history", filename="loss.csv")
-
-	## Save predicted label
-	model.save_y_predicted(X=data.X_test, y_true=data.y_test, save_path="history", filename="y_predicted.csv")
-
-	## Save model
-	model.save_model(save_path="history", filename="traditional_mlp.pkl")
-
-	## Load model
-	trained_model = RvflRegressor.load_model(load_path="history", filename="traditional_mlp.pkl")
-
-
-
-
-A real-world dataset contains features that vary in magnitudes, units, and range. We would suggest performing
-normalization when the scale of a feature is irrelevant or misleading. Feature Scaling basically helps to normalize
-the data within a particular range.
-
-.. toctree::
-   :maxdepth: 4
-
-.. toctree::
-   :maxdepth: 4
-
-.. toctree::
-   :maxdepth: 4
+   X, y = load_diabetes(return_X_y=True)
+   rng = np.random.default_rng(42)
+   model = RvflRegressor(size_hidden=8, reg_alpha=0.1, seed=42)
+   model.set_weights({"Wh": rng.normal(size=(8, X.shape[1])), "bh": np.zeros(8)})
+   model.fit(X, y)

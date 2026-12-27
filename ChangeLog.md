@@ -1,3 +1,10 @@
+# Version 2.3.0
+
+- Require Mealpy 3.1.0 and Permetrics 2.2.0. Test Python 3.8 through 3.14 and build the documentation and distributions in CI.
+- Preserve user-supplied hidden weights during batch and incremental training. See [issue #1](https://github.com/thieu1995/GrafoRVFL/issues/1).
+- Make seeded hidden projections, cross-validation, optimizer tuning, and comparison trials repeatable.
+- Fix incremental ridge updates, multi-output regression, classifier probabilities and scoring, and Yeo–Johnson scaling.
+
 # Version 2.2.0
 
 ### 🔧 Core Updates
@@ -8,11 +15,11 @@
   - ✅ Supports **batch training**
   - ✅ Supports **online (real-time) learning**
   - ✅ Supports **hybrid training** (batch + online)
-- 👉 [See streaming examples](/examples/real_time_streaming)
+- 👉 [See streaming examples](examples/real_time_streaming)
 
 ### 📈 Model Explainability
 - Updated `BaseRVFL` to support **SHAP-based model explainability**. 
-- 👉 [See SHAP examples](/examples/shap)
+- 👉 [See SHAP examples](examples/shap)
 
 ### 🧪 Maintenance
 - Updated examples, tests, and documentation.

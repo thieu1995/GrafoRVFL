@@ -6,11 +6,11 @@
 Welcome to GrafoRVFL's documentation!
 =====================================
 
-.. image:: https://img.shields.io/badge/release-2.2.0-yellow.svg
-   :target: https://github.com/thieu1995/graforvfl/releases
+.. image:: https://img.shields.io/github/v/release/thieu1995/GrafoRVFL.svg
+   :target: https://github.com/thieu1995/GrafoRVFL/releases
 
-.. image:: https://img.shields.io/pypi/wheel/gensim.svg
-   :target: https://pypi.python.org/pypi/graforvfl
+.. image:: https://img.shields.io/pypi/wheel/graforvfl.svg
+   :target: https://pypi.org/project/graforvfl/
 
 .. image:: https://badge.fury.io/py/graforvfl.svg
    :target: https://badge.fury.io/py/graforvfl
@@ -27,8 +27,8 @@ Welcome to GrafoRVFL's documentation!
 .. image:: https://github.com/thieu1995/graforvfl/actions/workflows/publish-package.yml/badge.svg
    :target: https://github.com/thieu1995/graforvfl/actions/workflows/publish-package.yml
 
-.. image:: https://pepy.tech/badge/graforvfl
-   :target: https://pepy.tech/project/graforvfl
+.. image:: https://static.pepy.tech/badge/graforvfl
+   :target: https://pepy.tech/projects/graforvfl
 
 .. image:: https://img.shields.io/github/release-date/thieu1995/graforvfl.svg
    :target: https://img.shields.io/github/release-date/thieu1995/graforvfl.svg
@@ -53,9 +53,8 @@ Welcome to GrafoRVFL's documentation!
 
 
 GrafoRVFL is an open-source library in Python that employs gradient-free optimization (GA, PSO, WOA, TLO, DE, ...) to
-optimize Random Vector Functional Link Networks. It is entirely implemented based on Numpy and fully compatible
-with the interfaces of the Scikit-Learn library. With GrafoRVFL, you can fine-tune the hyper-parameters of network
-or optimize weights in the network using gradient-free optimizers.
+optimize Random Vector Functional Link networks. The NumPy-based estimators use the scikit-learn API.
+GrafoRVFL uses Mealpy to search for network hyperparameters with cross-validation.
 
 
 * **Free software:** GNU General Public License (GPL) V3 license
@@ -65,8 +64,8 @@ or optimize weights in the network using gradient-free optimizers.
 * **Supported performance metrics**: >= 67 (47 regressions and 20 classifications)
 * **Supported objective functions (as fitness functions or loss functions)**: >= 67 (47 regressions and 20 classifications)
 * **Documentation:** https://graforvfl.readthedocs.io
-* **Python versions:** >= 3.8.x
-* **Dependencies:** numpy, scipy, scikit-learn, pandas, mealpy, permetrics, matplotlib
+* **Python versions:** >= 3.8
+* **Dependencies:** numpy, scipy, scikit-learn, pandas, mealpy >= 3.1.0, permetrics >= 2.2.0, matplotlib
 
 
 .. toctree::

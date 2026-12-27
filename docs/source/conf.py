@@ -14,23 +14,21 @@
 # import sys
 # sys.path.insert(0, os.path.abspath('.'))
 
-import sphinx_rtd_theme
-import os
 import sys
+from pathlib import Path
 
-sys.path.insert(0, os.path.abspath('.'))
-sys.path.insert(0, os.path.abspath('../../'))
-sys.path.insert(1, os.path.abspath('../../graforvfl'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from graforvfl import __version__
 
 # -- Project information -----------------------------------------------------
 
 project = 'graforvfl'
-copyright = '2025, Thieu'
+copyright = '2026, Thieu'
 author = 'Thieu'
 
 # The full version, including alpha/beta/rc tags
-release = '2.2.0'
+release = __version__
 
 
 # -- General configuration ---------------------------------------------------

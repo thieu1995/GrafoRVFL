@@ -40,3 +40,4 @@ graforvfl.network.standard\_rvfl module
    :members:
    :undoc-members:
    :show-inheritance:
+   :exclude-members: set_partial_fit_request

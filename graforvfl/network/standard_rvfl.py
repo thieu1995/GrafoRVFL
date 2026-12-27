@@ -11,6 +11,7 @@ from sklearn.utils.multiclass import check_classification_targets
 from sklearn.utils.validation import check_array, column_or_1d
 from graforvfl.network.base_rvfl import BaseRVFL
 from graforvfl.shared.scaler import OneHotEncoder
+from graforvfl.shared.scorer import CLASS_PROBABILITY_METRICS
 
 
 class RvflRegressor(RegressorMixin, BaseRVFL):
@@ -89,7 +90,7 @@ class RvflRegressor(RegressorMixin, BaseRVFL):
             True values for `X`.
 
         list_metrics : list, default=("MSE", "MAE")
-            You can get regression metrics from Permetrics library: https://permetrics.readthedocs.io/en/latest/pages/regression.html
+            See https://github.com/thieu1995/permetrics/blob/master/docs/source/pages/regression.rst.
 
         Returns
         -------
@@ -162,9 +163,7 @@ class RvflClassifier(ClassifierMixin, BaseRVFL):
     """
 
     CLS_OBJ_LOSSES = ("CEL", "HL", "HGL", "KLDL", "BSL")
-    _PROBABILITY_METRICS = (
-        "CEL", "HL", "HGL", "KLDL", "BSL", "TKAS", "APS", "ECE", "MCE", "ROC-AUC", "ROC", "AUC", "RAS", "GINI"
-    )
+    _PROBABILITY_METRICS = CLASS_PROBABILITY_METRICS
 
     def __init__(self, size_hidden=10, act_name='sigmoid', weight_initializer="random_normal", reg_alpha=None, seed=None):
         super().__init__(size_hidden=size_hidden, act_name=act_name, weight_initializer=weight_initializer, reg_alpha=reg_alpha, seed=seed)
@@ -319,7 +318,7 @@ class RvflClassifier(ClassifierMixin, BaseRVFL):
            True values for `X`.
 
         list_metrics : list, default=("AS", "RS")
-           You can get classification metrics from Permetrics library: https://permetrics.readthedocs.io/en/latest/pages/classification.html
+           See https://github.com/thieu1995/permetrics/blob/master/docs/source/pages/classification.rst.
 
         Returns
         -------
@@ -340,7 +339,7 @@ class RvflClassifier(ClassifierMixin, BaseRVFL):
             Predicted values for `X`.
 
         list_metrics : list
-            You can get classification metrics from Permetrics library: https://permetrics.readthedocs.io/en/latest/pages/classification.html
+            See https://github.com/thieu1995/permetrics/blob/master/docs/source/pages/classification.rst.
 
         Returns
         -------

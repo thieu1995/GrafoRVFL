@@ -3,12 +3,12 @@
 
 ---
 
-[![GitHub release](https://img.shields.io/badge/release-2.2.0-yellow.svg)](https://github.com/thieu1995/GrafoRVFL/releases)
-[![Wheel](https://img.shields.io/pypi/wheel/gensim.svg)](https://pypi.python.org/pypi/graforvfl) 
+[![GitHub release](https://img.shields.io/github/v/release/thieu1995/GrafoRVFL.svg)](https://github.com/thieu1995/GrafoRVFL/releases)
+[![Wheel](https://img.shields.io/pypi/wheel/graforvfl.svg)](https://pypi.org/project/graforvfl/)
 [![PyPI version](https://badge.fury.io/py/graforvfl.svg)](https://badge.fury.io/py/graforvfl)
 ![PyPI - Python Version](https://img.shields.io/pypi/pyversions/graforvfl.svg)
 ![PyPI - Downloads](https://img.shields.io/pypi/dm/graforvfl.svg)
-[![Downloads](https://pepy.tech/badge/graforvfl)](https://pepy.tech/project/graforvfl)
+[![Downloads](https://static.pepy.tech/badge/graforvfl)](https://pepy.tech/projects/graforvfl)
 [![Tests & Publishes to PyPI](https://github.com/thieu1995/graforvfl/actions/workflows/publish-package.yml/badge.svg)](https://github.com/thieu1995/graforvfl/actions/workflows/publish-package.yml)
 [![Documentation Status](https://readthedocs.org/projects/graforvfl/badge/?version=latest)](https://graforvfl.readthedocs.io/en/latest/?badge=latest)
 [![Chat](https://img.shields.io/badge/Chat-on%20Telegram-blue)](https://t.me/+fRVCJGuGJg1mNDg1)
@@ -27,16 +27,16 @@ ML workflows. GrafoRVFL enables hyperparameter tuning for RVFL networks without 
 ## ✨ Features
 
 - ✅ Free software under **GNU GPL v3**
-- 📘 Full documentation: [https://graforvfl.readthedocs.io](https://graforvfl.readthedocs.io)
+- 📘 [Documentation](https://graforvfl.readthedocs.io/en/latest/)
 - 🧠 Estimators:
   - `RvflRegressor`
   - `RvflClassifier`
   - `GfoRvflCV`
   - `GfoRvflTuner`
   - `GfoRvflComparator`
-- 🐍 Python compatibility: `>= 3.8`
+- 🐍 Python compatibility: `>= 3.8` with CI on Python 3.8 through 3.14
 - 🧩 Dependencies:
-  - `numpy`, `scipy`, `scikit-learn`, `pandas`, `mealpy`, `permetrics`, `matplotlib`
+  - `numpy`, `scipy`, `scikit-learn`, `pandas`, `mealpy>=3.1.0`, `permetrics>=2.2.0`, `matplotlib`
 
 
 ## 📖 Citation Request 
@@ -152,8 +152,18 @@ print(model.best_estimator)
 print(model.best_estimator.scores(data.X_test, data.y_test, list_metrics=("PS", "RS", "NPV", "F1S", "F2S")))
 ```
 
-👉 The more complicated cases in the folder: [examples](/examples). You can also read the [documentation](https://graforvfl.readthedocs.io/) 
-for more detailed installation instructions, explanations, and examples.
+More workflows are available in [examples](examples) and the [documentation](https://graforvfl.readthedocs.io/en/latest/).
+Install `shap` and `jupyter` in your notebook environment to run the [SHAP examples](examples/shap).
+
+## Reproducible experiments
+
+Set `seed` on the estimator or search and `random_state` on the data split. Repeat experiments with the same package
+versions, data order, optimizer mode, and worker count. `GfoRvflComparator` uses the same trial seeds across optimizers
+and records them in the results. Elapsed times and time-based termination depend on the execution environment.
+
+Use `set_weights({"Wh": weights, "bh": bias})` before `fit()` or the first `partial_fit()` to fix the hidden projection
+for an experiment. Supply an array shaped `(size_hidden, n_features)` for `Wh` and a vector of length `size_hidden`
+for `bh`. Each fit learns the output weights from the supplied data.
 
 
 ## 📎 Official channels 
@@ -162,7 +172,7 @@ for more detailed installation instructions, explanations, and examples.
 * 📘 [Official document](https://graforvfl.readthedocs.io/)
 * 📦 [Download releases](https://pypi.org/project/graforvfl/) 
 * 🐞 [Issue tracker](https://github.com/thieu1995/GrafoRVFL/issues) 
-* 📝 [Notable changes log](/ChangeLog.md)
+* 📝 [Notable changes log](ChangeLog.md)
 * 💬 [Official discussion group](https://t.me/+fRVCJGuGJg1mNDg1)
 
 ---

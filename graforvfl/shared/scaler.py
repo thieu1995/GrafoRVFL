@@ -284,19 +284,22 @@ class BoxCoxScaler(BaseEstimator, TransformerMixin):
         self.lmbda = lmbda
 
     def fit(self, X, y=None):
-        # Estimate the lambda parameter from the data if not provided
-        if self.lmbda is None:
-            _, self.lmbda = boxcox(X.flatten())
+        values = np.asarray(X).ravel()
+        if np.any(values <= 0):
+            raise ValueError("Box-Cox requires strictly positive values.")
+        self.lmbda_ = self.lmbda
+        if self.lmbda_ is None:
+            self.lmbda_ = boxcox(values)[1] if np.any(values != values[0]) else 1.0
         return self
 
     def transform(self, X):
-        # Apply the Box-Cox transformation to the data
-        X_new = boxcox(X.flatten(), lmbda=self.lmbda)
-        return X_new.reshape(X.shape)
+        values = np.asarray(X)
+        if np.any(values <= 0):
+            raise ValueError("Box-Cox requires strictly positive values.")
+        return boxcox(values, lmbda=getattr(self, "lmbda_", self.lmbda))
 
     def inverse_transform(self, X):
-        # Inverse transform using the original lambda parameter
-        return inv_boxcox(X, self.lmbda)
+        return inv_boxcox(X, getattr(self, "lmbda_", self.lmbda))
 
 
 class YeoJohnsonScaler(BaseEstimator, TransformerMixin):
@@ -305,23 +308,28 @@ class YeoJohnsonScaler(BaseEstimator, TransformerMixin):
         self.lmbda = lmbda
 
     def fit(self, X, y=None):
-        # Estimate the lambda parameter from the data if not provided
-        if self.lmbda is None:
-            _, self.lmbda = yeojohnson(X.flatten())
+        values = np.asarray(X).ravel()
+        self.lmbda_ = self.lmbda
+        if self.lmbda_ is None:
+            self.lmbda_ = yeojohnson(values)[1] if np.any(values != values[0]) else 1.0
         return self
 
     def transform(self, X):
-        # Apply the Yeo-Johnson transformation to the data
-        X_new = boxcox(X.flatten(), lmbda=self.lmbda)
-        return X_new.reshape(X.shape)
+        values = np.asarray(X)
+        lmbda = getattr(self, "lmbda_", self.lmbda)
+        return yeojohnson(values.ravel(), lmbda=lmbda).reshape(values.shape)
 
     def inverse_transform(self, X):
-        # Inverse transform using the original lambda parameter
-        return inv_boxcox(X, self.lmbda)
+        values = np.asarray(X)
+        lmbda = getattr(self, "lmbda_", self.lmbda)
+        positive = values >= 0
+        restored = np.empty_like(values, dtype=float)
+        restored[positive] = inv_boxcox(values[positive], lmbda) - 1
+        restored[~positive] = 1 - inv_boxcox(-values[~positive], 2 - lmbda)
+        return restored
 
 
 class SinhArcSinhScaler(BaseEstimator, TransformerMixin):
-    # https://stats.stackexchange.com/questions/43482/transformation-to-increase-kurtosis-and-skewness-of-normal-r-v
     def __init__(self, epsilon=0.1, delta=1.0):
         self.epsilon = epsilon
         self.delta = delta
