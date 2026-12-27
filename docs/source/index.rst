@@ -48,8 +48,8 @@ Welcome to GrafoRVFL's documentation!
 .. image:: https://zenodo.org/badge/DOI/10.5281/zenodo.10258280.svg
   :target: https://doi.org/10.5281/zenodo.10258280
 
-.. image:: https://img.shields.io/badge/License-GPLv3-blue.svg
-   :target: https://www.gnu.org/licenses/gpl-3.0
+.. image:: https://img.shields.io/badge/License-MIT-blue.svg
+   :target: https://opensource.org/license/mit
 
 
 GrafoRVFL is an open-source library in Python that employs gradient-free optimization (GA, PSO, WOA, TLO, DE, ...) to
@@ -57,7 +57,7 @@ optimize Random Vector Functional Link networks. The NumPy-based estimators use 
 GrafoRVFL uses Mealpy to search for network hyperparameters with cross-validation.
 
 
-* **Free software:** GNU General Public License (GPL) V3 license
+* **Free software:** MIT License
 * **Provided Estimator**: `RvflRegressor`, `RvflClassifier`, `GfoRvflCV`, `GfoRvflTuner`, `GfoRvflComparator`
 * **Total Gradient Free based RVFL Regressor**: > 200 Models
 * **Total Gradient Free based RVFL Classifier**: > 200 Models

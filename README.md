@@ -13,7 +13,7 @@
 [![Documentation Status](https://readthedocs.org/projects/graforvfl/badge/?version=latest)](https://graforvfl.readthedocs.io/en/latest/?badge=latest)
 [![Chat](https://img.shields.io/badge/Chat-on%20Telegram-blue)](https://t.me/+fRVCJGuGJg1mNDg1)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.10258280.svg)](https://doi.org/10.5281/zenodo.10258280)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 
 ## 📑 Overview
@@ -26,7 +26,7 @@ ML workflows. GrafoRVFL enables hyperparameter tuning for RVFL networks without 
 
 ## ✨ Features
 
-- ✅ Free software under **GNU GPL v3**
+- ✅ Free software under the **MIT License**
 - 📘 [Documentation](https://graforvfl.readthedocs.io/en/latest/)
 - 🧠 Estimators:
   - `RvflRegressor`

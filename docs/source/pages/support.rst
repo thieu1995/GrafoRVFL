@@ -81,7 +81,7 @@ Important links
 License
 =======
 
-The project is licensed under GNU General Public License (GPL) V3 license.
+GrafoRVFL is licensed under the `MIT License <https://opensource.org/license/mit>`_.
 
 
 .. toctree::
