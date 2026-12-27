@@ -426,13 +426,7 @@ class BaseRVFL(BaseEstimator):
             use_one_hot = metric_name in ("CEL", "KLDL", "BSL", "TKAS", "APS", "ECE", "MCE")
             targets = encoded if use_one_hot and encoded is not None else y_true
             cm = ClassificationMetric(targets, y_pred)
-            options = {}
-            if metric_name in CLASS_AVERAGED_METRICS:
-                _, _, labels, _ = cm.get_processed_data()
-                if len(labels) > 2:
-                    options = {"average": "macro"}
-                elif len(labels) == 2 and 1 not in list(labels):
-                    options = {"pos_label": max(labels)}
+            options = {"average": "macro"} if metric_name in CLASS_AVERAGED_METRICS else None
             results[metric] = cm.get_metric_by_name(metric_name, options)[metric_name]
         return results
 

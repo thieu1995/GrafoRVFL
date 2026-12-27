@@ -37,7 +37,7 @@ ML workflows. GrafoRVFL enables hyperparameter tuning for RVFL networks without 
   - `GfoRvflCV`
   - `GfoRvflTuner`
   - `GfoRvflComparator`
-- 🐍 Python compatibility: `>= 3.8` with CI on Python 3.8 through 3.14
+- 🐍 Python compatibility: `>= 3.8` with CI on Python 3.8 through 3.15
 - 🧩 Dependencies:
   - `numpy`, `scipy`, `scikit-learn`, `pandas`, `mealpy>=3.1.0`, `permetrics>=2.2.0`, `matplotlib`
 
@@ -113,24 +113,18 @@ $ python
 Below is a simple example code of how to use Gradient Free Optimization to tune hyper-parameter of RVFL network.
 
 ```python
+import numpy as np
 from sklearn.datasets import load_breast_cancer
 from graforvfl import Data, GfoRvflCV, StringVar, IntegerVar, FloatVar
 
 
 ## Load data object
 X, y = load_breast_cancer(return_X_y=True)
-data = Data(X, y)
+data = Data(np.log1p(X), y)
 
 ## Split train and test
-data.split_train_test(test_size=0.2, random_state=2, inplace=True)
+data.split_train_test(test_size=0.2, random_state=2, stratify=y)
 print(data.X_train.shape, data.X_test.shape)
-
-## Scaling dataset
-data.X_train, scaler_X = data.scale(data.X_train, scaling_methods=("standard", "minmax"))
-data.X_test = scaler_X.transform(data.X_test)
-
-data.y_train, scaler_y = data.encode_label(data.y_train)
-data.y_test = scaler_y.transform(data.y_test)
 
 # Design the boundary (parameters)
 my_bounds = [

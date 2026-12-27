@@ -4,24 +4,18 @@
 #       Github: https://github.com/thieu1995        %                         
 # --------------------------------------------------%
 
+import numpy as np
 from sklearn.datasets import load_diabetes
 from graforvfl import Data, StringVar, IntegerVar, FloatVar, GfoRvflComparator
 
 
 ## Load data object
-X, y = load_diabetes(return_X_y=True)
-data = Data(X, y)
+X, y = load_diabetes(return_X_y=True, scaled=False)
+data = Data(np.log1p(X), y)
 
 ## Split train and test
 data.split_train_test(test_size=0.2, random_state=2, inplace=True)
 print(data.X_train.shape, data.X_test.shape)
-
-## Scaling dataset
-data.X_train, scaler_X = data.scale(data.X_train, scaling_methods=("standard", "minmax"))
-data.X_test = scaler_X.transform(data.X_test)
-
-data.y_train, scaler_y = data.scale(data.y_train, scaling_methods=("standard", "minmax"))
-data.y_test = scaler_y.transform(data.y_test.reshape(-1, 1))
 
 # Design the boundary (parameters)
 my_bounds = [

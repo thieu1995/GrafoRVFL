@@ -101,3 +101,6 @@ def test_classification_metrics_support_multiclass_and_string_labels():
     assert all(np.isfinite(value) for value in averaged_metrics.values())
     binary = RvflClassifier(seed=0).fit(X[:6], labels[:6])
     assert binary.scores(X[:6], labels[:6], ("RS",))["RS"] == 1
+    binary_predictions = ["low", "low", "low", "low", "mid", "mid"]
+    expected_binary = f1_score(labels[:6], binary_predictions, average="macro")
+    assert binary.evaluate(labels[:6], binary_predictions, ("F1S",))["F1S"] == pytest.approx(expected_binary)

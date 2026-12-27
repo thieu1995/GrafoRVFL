@@ -14,15 +14,8 @@ if __name__ == "__main__":
     data = Data(X, y)
 
     ## Split train and test
-    data.split_train_test(test_size=0.2, random_state=2, inplace=True)
+    data.split_train_test(test_size=0.2, random_state=2, stratify=y, inplace=True)
     print(data.X_train.shape, data.X_test.shape)
-
-    ## Scaling dataset
-    data.X_train, scaler_X = data.scale(data.X_train, scaling_methods=("standard", "minmax"))
-    data.X_test = scaler_X.transform(data.X_test)
-
-    data.y_train, scaler_y = data.encode_label(data.y_train)
-    data.y_test = scaler_y.transform(data.y_test)
 
     # Design the boundary (parameters)
     my_bounds = [
