@@ -431,7 +431,7 @@ class BaseRVFL(BaseEstimator):
                 _, _, labels, _ = cm.get_processed_data()
                 if len(labels) > 2:
                     options = {"average": "macro"}
-                elif len(labels) == 2 and 1 not in labels:
+                elif len(labels) == 2 and 1 not in list(labels):
                     options = {"pos_label": max(labels)}
             results[metric] = cm.get_metric_by_name(metric_name, options)[metric_name]
         return results

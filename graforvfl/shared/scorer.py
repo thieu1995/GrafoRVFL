@@ -19,7 +19,7 @@ from sklearn.metrics import make_scorer
 CLASS_PROBABILITY_METRICS = (
     "CEL", "HL", "HGL", "KLDL", "BSL", "TKAS", "APS", "ECE", "MCE", "ROC-AUC", "ROC", "AUC", "RAS", "GINI"
 )
-CLASS_AVERAGED_METRICS = ("PS", "NPV", "RS", "SS", "F1S", "F2S", "FBS", "LS", "JSI", "JSS", "GMS")
+CLASS_AVERAGED_METRICS = ("PS", "NPV", "RS", "SS", "F1S", "F2S", "FBS", "MCC", "HML", "LS", "CKS", "JSI", "JSS", "GMS")
 
 __all__ = [
     "cross_val_score", "cross_val_predict", "cross_validate", "learning_curve", "permutation_test_score",
